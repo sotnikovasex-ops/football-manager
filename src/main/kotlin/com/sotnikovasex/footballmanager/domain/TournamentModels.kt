@@ -142,12 +142,16 @@ data class CupBracket(
 data class NationalTeam(
     val id: String,
     val name: String,
-    val playerIds: Set<String> = emptySet()
+    val playerIds: Set<String> = emptySet(),
+    val associationId: String? = null
 ) {
     init {
         require(id.isNotBlank()) { "National team id must not be blank." }
         require(name.isNotBlank()) { "National team name must not be blank." }
         require(playerIds.none(String::isBlank)) { "Player ids must not be blank." }
+        require(associationId?.isNotBlank() != false) {
+            "Association id must not be blank."
+        }
     }
 
     fun callUp(playerId: String): NationalTeam {

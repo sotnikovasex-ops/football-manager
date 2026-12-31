@@ -259,7 +259,11 @@ object GlobalTournamentCatalog {
         )
         national(
             "uefa-nations-league", "UEFA Nations League", GlobalTournamentKind.NATIONS_LEAGUE,
-            "UEFA", Confederation.UEFA, 2, 2026, month = 9
+            "UEFA", Confederation.UEFA, 2, 2024, month = 9
+        )
+        national(
+            "uefa-world-cup-playoffs", "UEFA World Cup Play-offs",
+            GlobalTournamentKind.PLAYOFFS, "UEFA", Confederation.UEFA, 4, 2026, 0, 3
         )
         national(
             "conmebol-copa-america", "Copa América", GlobalTournamentKind.CONTINENTAL_CHAMPIONSHIP,
@@ -407,8 +411,20 @@ object GlobalTournamentCatalog {
         route(
             "uefa-nations-league-to-world-cup-playoffs",
             "uefa-nations-league",
-            "fifa-world-cup-playoffs",
+            "uefa-world-cup-playoffs",
             "uefa-nations-league-best-unqualified-v1"
+        )
+        route(
+            "uefa-qualifiers-to-world-cup-playoffs",
+            "uefa-world-cup-qualifiers",
+            "uefa-world-cup-playoffs",
+            "uefa-world-cup-qualifier-runners-up-v1"
+        )
+        route(
+            "uefa-playoffs-to-world-cup",
+            "uefa-world-cup-playoffs",
+            "fifa-world-cup",
+            "uefa-world-cup-playoff-winners-v1"
         )
         route(
             "world-cup-playoffs-to-world-cup",

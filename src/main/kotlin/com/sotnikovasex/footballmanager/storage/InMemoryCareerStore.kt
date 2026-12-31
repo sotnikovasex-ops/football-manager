@@ -46,7 +46,8 @@ class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
     private val internationalTournaments = linkedMapOf<String, InternationalTournamentDefinition>()
     private val qualificationRoutes = linkedMapOf<String, QualificationRoute>()
     private val tournamentEditions = linkedMapOf<String, TournamentEdition>()
-    private var footballWorld: FootballWorld? = null
+    private val footballWorlds = linkedMapOf<String, FootballWorld>()
+    private var activeWorldVersion: String? = null
     private val regionalRatingSnapshots = linkedMapOf<String, RegionalRatingSnapshot>()
 
     fun saveCareer(profile: CareerProfile) {
@@ -320,10 +321,18 @@ class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
         require(team.playerIds.all(players::containsKey)) {
             "Every national team player must exist in the career."
         }
+        require(team.associationId == null ||
+            loadFootballWorld()?.association(team.associationId) != null
+        ) { "National team association does not exist in the world catalog." }
+        require(team.associationId == null || nationalTeams.values.none {
+            it.id != team.id && it.associationId == team.associationId
+        }) { "An association can have only one national team." }
         nationalTeams[team.id] = team
     }
 
     fun loadNationalTeam(teamId: String): NationalTeam? = nationalTeams[teamId]
+
+    fun loadNationalTeams(): List<NationalTeam> = nationalTeams.values.toList()
 
     fun callUpPlayer(teamId: String, playerId: String) {
         require(loadPlayer(playerId) != null) { "Player does not exist." }
@@ -396,13 +405,25 @@ class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
     fun loadTournamentEditions(): List<TournamentEdition> = tournamentEditions.values.toList()
 
     override fun saveFootballWorld(world: FootballWorld) {
-        footballWorld = world
+        val existing = footballWorlds[world.version]
+        require(existing == null || existing == world) {
+            "World catalog versions are immutable."
+        }
+        footballWorlds[world.version] = world
+        activeWorldVersion = world.version
     }
 
-    override fun loadFootballWorld(): FootballWorld? = footballWorld
+    override fun loadFootballWorld(): FootballWorld? =
+        activeWorldVersion?.let(footballWorlds::get)
+
+    fun loadFootballWorld(version: String): FootballWorld? = footballWorlds[version]
 
     override fun saveRegionalRatingSnapshot(snapshot: RegionalRatingSnapshot) {
         val key = "${snapshot.region}:${snapshot.asOfYear}:${snapshot.rulesVersion}"
+        val existing = regionalRatingSnapshots[key]
+        require(existing == null || existing == snapshot) {
+            "Regional rating snapshots are immutable."
+        }
         regionalRatingSnapshots[key] = snapshot
     }
 
@@ -443,7 +464,8 @@ class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
         internationalTournaments.clear()
         qualificationRoutes.clear()
         tournamentEditions.clear()
-        footballWorld = null
+        footballWorlds.clear()
+        activeWorldVersion = null
         regionalRatingSnapshots.clear()
     }
 }

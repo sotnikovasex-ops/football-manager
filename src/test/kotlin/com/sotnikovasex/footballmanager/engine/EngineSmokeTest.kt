@@ -44,6 +44,8 @@ import com.sotnikovasex.footballmanager.domain.ClubSeasonPoints
 import com.sotnikovasex.footballmanager.domain.RegionalRatingRules
 import com.sotnikovasex.footballmanager.domain.RegionalRankingService
 import com.sotnikovasex.footballmanager.domain.RoundRobinScheduler
+import com.sotnikovasex.footballmanager.storage.WorldCatalogTsvLoader
+import java.io.StringReader
 
 private fun player(id: String, position: Position, skill: Int = 65) = Player(
     id = id,
@@ -69,6 +71,16 @@ private fun team(id: String, outfieldSkill: Int, keeperSkill: Int) = Team(
 )
 
 private fun sampleWorldCatalogTest(store: InMemoryCareerStore) {
+    val bundledWorld = WorldCatalogTsvLoader.loadBundled()
+    check(bundledWorld.version == WorldCatalogTsvLoader.BUNDLED_VERSION)
+    check(bundledWorld.associations.size == 150)
+    check(bundledWorld.associations.map { it.countryCode }.distinct().size == 150)
+    check(WorldRegion.entries.all { region -> bundledWorld.associations.any { it.region == region } })
+    check(bundledWorld.associations.filter { it.region == WorldRegion.ASIA_OCEANIA }
+        .map { it.confederation }.toSet() == setOf(Confederation.AFC, Confederation.OFC))
+    check(bundledWorld.divisions.size > bundledWorld.associations.size)
+    check(bundledWorld.divisions.all { it.rules.clubLimit >= 2 })
+
     val oddClubSchedule = RoundRobinScheduler.generate(
         "odd-season",
         "odd-league",
@@ -164,6 +176,44 @@ private fun sampleWorldCatalogTest(store: InMemoryCareerStore) {
     }.isFailure)
     store.saveFootballWorld(world)
     check(store.loadFootballWorld() == world)
+    check(runCatching {
+        val changedAssociations = world.associations.toMutableList()
+        changedAssociations[0] = changedAssociations[0].copy(name = "Changed association name")
+        store.saveFootballWorld(world.copy(associations = changedAssociations))
+    }.isFailure)
+    store.saveFootballWorld(world.copy(version = "test-world-v2"))
+    check(store.loadFootballWorld()?.version == "test-world-v2")
+    check(store.loadFootballWorld("test-world-v1") == world)
+
+    val seedTsv = buildString {
+        appendLine("country_code\tname\tregion\taffiliation\tdivision_count\tclubs_per_division")
+        associations.forEachIndexed { index, association ->
+            appendLine(
+                listOf(
+                    association.countryCode,
+                    association.name,
+                    association.region.name,
+                    association.confederation?.name ?: "-",
+                    if (index == 0) "2" else "1",
+                    "4"
+                ).joinToString("\t")
+            )
+        }
+    }
+    val importedWorld = WorldCatalogTsvLoader.load(StringReader(seedTsv), "imported-v1")
+    check(importedWorld.associations == associations)
+    check(importedWorld.divisions.size == associations.size + 1)
+    check(importedWorld.divisionsForAssociation(associations.first().id)
+        .map { it.tier } == listOf(1, 2))
+    check(runCatching {
+        WorldCatalogTsvLoader.load(
+            StringReader(seedTsv.replaceFirst("${associations.first().countryCode}\t", "bad-code\t")),
+            "invalid-v1"
+        )
+    }.isFailure)
+    check(runCatching {
+        WorldCatalogTsvLoader.load(StringReader(seedTsv.substringBefore('\n')), "empty-v1")
+    }.isFailure)
 
     val customPointsTable = LeagueTable.create(
         "custom-points-season",
@@ -256,6 +306,9 @@ private fun sampleWorldCatalogTest(store: InMemoryCareerStore) {
             "regional-coefficient-v1"
         ) == rating
     )
+    check(runCatching {
+        store.saveRegionalRatingSnapshot(rating.copy(associations = rating.associations.reversed()))
+    }.isFailure)
 }
 
 fun main() {
@@ -373,7 +426,9 @@ fun main() {
     check(DashboardCatalog.state(CareerRole.OWNER).actions.size == 4)
 
     val seededStore = InitialGameData.createStore()
-    sampleWorldCatalogTest(seededStore)
+    check(seededStore.loadFootballWorld()?.associations?.size == 150)
+    check(seededStore.loadNationalTeams().count { it.associationId != null } == 150)
+    sampleWorldCatalogTest(InMemoryCareerStore())
     check(seededStore.loadClubs().size == 6)
     check(seededStore.loadPlayers().size == 66)
     check(seededStore.loadCompetitions().size == 2)
@@ -410,6 +465,7 @@ fun main() {
     )
     check(nationsLeague.isEditionYear(2026))
     check(nationsLeague.isEditionYear(2028))
+    check(nationsLeague.isEditionYear(2024))
     check(!nationsLeague.isEditionYear(2027))
     check(seededStore.loadQualificationRoutes().any {
         it.sourceTournamentId == "uefa-nations-league" &&
@@ -417,7 +473,7 @@ fun main() {
     })
     check(seededStore.loadQualificationRoutes().any {
         it.sourceTournamentId == "uefa-nations-league" &&
-            it.targetTournamentId == "fifa-world-cup-playoffs"
+            it.targetTournamentId == "uefa-world-cup-playoffs"
     })
     val clubWorldCup = requireNotNull(
         seededStore.loadInternationalTournaments().firstOrNull { it.id == "fifa-club-world-cup" }

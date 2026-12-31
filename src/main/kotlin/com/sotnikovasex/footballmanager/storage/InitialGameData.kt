@@ -41,6 +41,17 @@ object InitialGameData {
 
     fun createStore(): InMemoryCareerStore {
         val store = InMemoryCareerStore()
+        val world = WorldCatalogTsvLoader.loadBundled()
+        store.saveFootballWorld(world)
+        world.associations.forEach { association ->
+            store.saveNationalTeam(
+                NationalTeam(
+                    id = "${association.id}-national-team",
+                    name = association.name,
+                    associationId = association.id
+                )
+            )
+        }
         GlobalTournamentCatalog.validate()
         store.saveInternationalTournamentCatalog(
             GlobalTournamentCatalog.definitions,
