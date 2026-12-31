@@ -21,6 +21,8 @@ import com.sotnikovasex.footballmanager.domain.SeasonStatus
 import com.sotnikovasex.footballmanager.domain.FixtureResult
 import com.sotnikovasex.footballmanager.domain.TransferRecord
 import com.sotnikovasex.footballmanager.domain.TrainingService
+import com.sotnikovasex.footballmanager.domain.CareerService
+import com.sotnikovasex.footballmanager.domain.ClubFinances
 
 private fun player(id: String, position: Position, skill: Int = 65) = Player(
     id = id,
@@ -204,6 +206,19 @@ fun main() {
     seededStore.archiveTrainingResult(trainingOutcome.result)
     check(seededStore.loadTrainingPlans().size == 6)
     check(seededStore.loadTrainingResults().size == 1)
+
+    check(seededStore.loadClubManagementStates().size == 6)
+    val northFinances = seededStore.loadClubManagement("north-united")!!.finances
+    val reducedFinances = northFinances.spendTransfer(1_000_000)
+    check(reducedFinances.transferBudget == northFinances.transferBudget - 1_000_000)
+    check(seededStore.loadCupBracket("national-cup")?.ties?.size == 1)
+    val cupBracket = seededStore.loadCupBracket("national-cup")!!
+    val cupWinner = cupBracket.completeTie("national-cup-final", "north-united")
+    check(cupWinner.winner() == "north-united")
+    check(seededStore.loadNationalTeam("national-team")?.playerIds?.size == 18)
+
+    val ownerCareer = CareerService.startOwnership(CareerProfile(), listOf("club-1", "club-2"))
+    check(ownerCareer.ownedClubIds.size == 2)
     check(seededStore.loadCareer().playerCareer?.status == PlayerCareerStatus.ACTIVE)
     check(seededStore.loadCareer().ownedClubIds.isEmpty())
 

@@ -16,6 +16,16 @@ import com.sotnikovasex.footballmanager.domain.SeasonStatus
 import com.sotnikovasex.footballmanager.domain.Contract
 import com.sotnikovasex.footballmanager.domain.TrainingFocus
 import com.sotnikovasex.footballmanager.domain.TrainingPlan
+import com.sotnikovasex.footballmanager.domain.ClubFinances
+import com.sotnikovasex.footballmanager.domain.ClubFacility
+import com.sotnikovasex.footballmanager.domain.ClubManagementState
+import com.sotnikovasex.footballmanager.domain.FacilityType
+import com.sotnikovasex.footballmanager.domain.StaffMember
+import com.sotnikovasex.footballmanager.domain.StaffRole
+import com.sotnikovasex.footballmanager.domain.CupTie
+import com.sotnikovasex.footballmanager.domain.CupStage
+import com.sotnikovasex.footballmanager.domain.CupBracket
+import com.sotnikovasex.footballmanager.domain.NationalTeam
 
 object InitialGameData {
     private val clubSeeds = listOf(
@@ -33,6 +43,30 @@ object InitialGameData {
 
         clubs.forEach(store::saveClub)
         clubs.forEach { club ->
+            store.saveClubManagement(
+                ClubManagementState(
+                    clubId = club.id,
+                    finances = ClubFinances(
+                        balance = 50_000_000,
+                        transferBudget = 20_000_000,
+                        wageBudget = 500_000
+                    ),
+                    staff = setOf(
+                        StaffMember(
+                            id = "${club.id}-head-coach",
+                            name = "${club.name} Head Coach",
+                            role = StaffRole.HEAD_COACH,
+                            rating = clubSeeds.first { it.id == club.id }.baseSkill - 5
+                        )
+                    ),
+                    facilities = mapOf(
+                        FacilityType.TRAINING_GROUND to ClubFacility(FacilityType.TRAINING_GROUND, 2),
+                        FacilityType.YOUTH_ACADEMY to ClubFacility(FacilityType.YOUTH_ACADEMY, 1),
+                        FacilityType.MEDICAL_CENTER to ClubFacility(FacilityType.MEDICAL_CENTER, 2),
+                        FacilityType.STADIUM to ClubFacility(FacilityType.STADIUM, 3)
+                    )
+                )
+            )
             store.saveTrainingPlan(
                 TrainingPlan(
                     id = "${club.id}-balanced-plan",
@@ -61,6 +95,28 @@ object InitialGameData {
             clubIds = clubs.map { it.id }.toSet()
         )
         store.saveCompetition(competition)
+        store.saveCupBracket(
+            CupBracket(
+                competitionId = "national-cup",
+                seasonId = "season-2026-27",
+                ties = listOf(
+                    CupTie(
+                        id = "national-cup-final",
+                        stage = CupStage.FINAL,
+                        firstClubId = clubs[0].id,
+                        secondClubId = clubs[1].id
+                    )
+                )
+            )
+        )
+        val nationalTeam = NationalTeam(
+            id = "national-team",
+            name = "National Team"
+        )
+        val calledUpTeam = clubs
+            .flatMap { it.playerIds.take(3) }
+            .fold(nationalTeam) { team, playerId -> team.callUp(playerId) }
+        store.saveNationalTeam(calledUpTeam)
         val calendar = createSeasonCalendar(clubs, competition)
         store.saveSeasonCalendar(calendar)
         store.saveLeagueTable(

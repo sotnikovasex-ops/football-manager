@@ -12,6 +12,9 @@ import com.sotnikovasex.footballmanager.domain.TransferRecord
 import com.sotnikovasex.footballmanager.domain.Contract
 import com.sotnikovasex.footballmanager.domain.TrainingPlan
 import com.sotnikovasex.footballmanager.domain.TrainingResult
+import com.sotnikovasex.footballmanager.domain.ClubManagementState
+import com.sotnikovasex.footballmanager.domain.CupBracket
+import com.sotnikovasex.footballmanager.domain.NationalTeam
 import com.sotnikovasex.footballmanager.engine.MatchResult
 
 class InMemoryCareerStore {
@@ -28,6 +31,9 @@ class InMemoryCareerStore {
     private val contracts = linkedMapOf<String, Contract>()
     private val trainingPlans = linkedMapOf<String, TrainingPlan>()
     private val trainingResults = mutableListOf<TrainingResult>()
+    private val clubManagement = linkedMapOf<String, ClubManagementState>()
+    private val cupBrackets = linkedMapOf<String, CupBracket>()
+    private val nationalTeams = linkedMapOf<String, NationalTeam>()
 
     fun saveCareer(profile: CareerProfile) {
         careerProfile = profile
@@ -133,6 +139,26 @@ class InMemoryCareerStore {
 
     fun loadTrainingResults(): List<TrainingResult> = trainingResults.toList()
 
+    fun saveClubManagement(state: ClubManagementState) {
+        clubManagement[state.clubId] = state
+    }
+
+    fun loadClubManagement(clubId: String): ClubManagementState? = clubManagement[clubId]
+
+    fun loadClubManagementStates(): List<ClubManagementState> = clubManagement.values.toList()
+
+    fun saveCupBracket(bracket: CupBracket) {
+        cupBrackets[bracket.competitionId] = bracket
+    }
+
+    fun loadCupBracket(competitionId: String): CupBracket? = cupBrackets[competitionId]
+
+    fun saveNationalTeam(team: NationalTeam) {
+        nationalTeams[team.id] = team
+    }
+
+    fun loadNationalTeam(teamId: String): NationalTeam? = nationalTeams[teamId]
+
     fun archiveMatch(result: MatchResult) {
         matchArchive += result
     }
@@ -153,5 +179,8 @@ class InMemoryCareerStore {
         contracts.clear()
         trainingPlans.clear()
         trainingResults.clear()
+        clubManagement.clear()
+        cupBrackets.clear()
+        nationalTeams.clear()
     }
 }
