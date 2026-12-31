@@ -14,6 +14,8 @@ import com.sotnikovasex.footballmanager.domain.LeagueTable
 import com.sotnikovasex.footballmanager.domain.SeasonState
 import com.sotnikovasex.footballmanager.domain.SeasonStatus
 import com.sotnikovasex.footballmanager.domain.Contract
+import com.sotnikovasex.footballmanager.domain.TrainingFocus
+import com.sotnikovasex.footballmanager.domain.TrainingPlan
 
 object InitialGameData {
     private val clubSeeds = listOf(
@@ -31,6 +33,14 @@ object InitialGameData {
 
         clubs.forEach(store::saveClub)
         clubs.forEach { club ->
+            store.saveTrainingPlan(
+                TrainingPlan(
+                    id = "${club.id}-balanced-plan",
+                    clubId = club.id,
+                    focus = TrainingFocus.TECHNICAL,
+                    intensityPercent = 70
+                )
+            )
             club.playerIds.forEach { playerId ->
                 store.savePlayer(createPlayer(playerId, club.id))
                 store.saveContract(

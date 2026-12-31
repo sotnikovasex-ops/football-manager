@@ -10,6 +10,8 @@ import com.sotnikovasex.footballmanager.domain.LeagueTable
 import com.sotnikovasex.footballmanager.domain.FixtureResult
 import com.sotnikovasex.footballmanager.domain.TransferRecord
 import com.sotnikovasex.footballmanager.domain.Contract
+import com.sotnikovasex.footballmanager.domain.TrainingPlan
+import com.sotnikovasex.footballmanager.domain.TrainingResult
 import com.sotnikovasex.footballmanager.engine.MatchResult
 
 class InMemoryCareerStore {
@@ -24,6 +26,8 @@ class InMemoryCareerStore {
     private val fixtureResults = linkedMapOf<String, FixtureResult>()
     private val transferLedger = mutableListOf<TransferRecord>()
     private val contracts = linkedMapOf<String, Contract>()
+    private val trainingPlans = linkedMapOf<String, TrainingPlan>()
+    private val trainingResults = mutableListOf<TrainingResult>()
 
     fun saveCareer(profile: CareerProfile) {
         careerProfile = profile
@@ -32,9 +36,6 @@ class InMemoryCareerStore {
     fun loadCareer(): CareerProfile = careerProfile
 
     fun savePlayer(player: Player) {
-        require(player.id !in players || players[player.id] == player) {
-            "A player id cannot be replaced in the active career."
-        }
         players[player.id] = player
     }
 
@@ -118,6 +119,20 @@ class InMemoryCareerStore {
 
     fun loadTransferLedger(): List<TransferRecord> = transferLedger.toList()
 
+    fun saveTrainingPlan(plan: TrainingPlan) {
+        trainingPlans[plan.id] = plan
+    }
+
+    fun loadTrainingPlan(planId: String): TrainingPlan? = trainingPlans[planId]
+
+    fun loadTrainingPlans(): List<TrainingPlan> = trainingPlans.values.toList()
+
+    fun archiveTrainingResult(result: TrainingResult) {
+        trainingResults += result
+    }
+
+    fun loadTrainingResults(): List<TrainingResult> = trainingResults.toList()
+
     fun archiveMatch(result: MatchResult) {
         matchArchive += result
     }
@@ -136,5 +151,7 @@ class InMemoryCareerStore {
         fixtureResults.clear()
         transferLedger.clear()
         contracts.clear()
+        trainingPlans.clear()
+        trainingResults.clear()
     }
 }

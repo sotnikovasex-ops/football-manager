@@ -20,6 +20,7 @@ import com.sotnikovasex.footballmanager.storage.InitialGameData
 import com.sotnikovasex.footballmanager.domain.SeasonStatus
 import com.sotnikovasex.footballmanager.domain.FixtureResult
 import com.sotnikovasex.footballmanager.domain.TransferRecord
+import com.sotnikovasex.footballmanager.domain.TrainingService
 
 private fun player(id: String, position: Position, skill: Int = 65) = Player(
     id = id,
@@ -193,6 +194,16 @@ fun main() {
     check(seededStore.loadClub("capital-city")?.playerIds?.contains(transferPlayerId) == true)
     check(seededStore.loadContract(transferPlayerId)?.clubId == "capital-city")
     check(seededStore.loadTransferLedger() == listOf(transfer))
+
+    val trainingPlayer = requireNotNull(seededStore.loadPlayer("north-united-player-01"))
+    val trainingPlan = requireNotNull(seededStore.loadTrainingPlan("north-united-balanced-plan"))
+    val trainingOutcome = TrainingService.applySession(trainingPlayer, trainingPlan)
+    check(trainingOutcome.player.skills.ballControl >= trainingPlayer.skills.ballControl)
+    check(trainingOutcome.result.improvement >= 0)
+    seededStore.savePlayer(trainingOutcome.player)
+    seededStore.archiveTrainingResult(trainingOutcome.result)
+    check(seededStore.loadTrainingPlans().size == 6)
+    check(seededStore.loadTrainingResults().size == 1)
     check(seededStore.loadCareer().playerCareer?.status == PlayerCareerStatus.ACTIVE)
     check(seededStore.loadCareer().ownedClubIds.isEmpty())
 
