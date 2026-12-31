@@ -40,4 +40,4 @@
 
 Целевая модель мира на 150 ассоциаций, пять регионов, национальные дивизионы, межнациональные клубные соревнования и рейтинги описана в [WORLD_ARCHITECTURE.md](WORLD_ARCHITECTURE.md).
 
-Каталог `GlobalTournamentCatalog` уже задаёт начальные циклы для чемпионатов сборных всех шести конфедераций, FIFA World Cup, UEFA Nations League, шести континентальных клубных турниров, FIFA Intercontinental Cup и четырёхлетнего FIFA Club World Cup. Qualification routes хранятся отдельно от турниров и привязаны к versioned rule IDs; это фундамент каталога, а не готовые официальные форматы или полные календари.
+Каталог `GlobalTournamentCatalog` задаёт начальные циклы чемпионатов сборных пяти регионов, FIFA World Cup, UEFA Nations League, пяти региональных клубных турниров, FIFA Intercontinental Cup и четырёхлетнего FIFA Club World Cup. Азия и Океания используют один общий региональный набор соревнований и qualification pool; AFC/OFC не создают отдельных игровых регионов. Qualification routes хранятся отдельно от турниров и привязаны к versioned rule IDs; это фундамент каталога, а не готовые официальные форматы или полные календари.

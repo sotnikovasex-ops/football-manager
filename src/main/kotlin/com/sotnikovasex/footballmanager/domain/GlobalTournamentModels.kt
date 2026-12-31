@@ -48,6 +48,7 @@ data class InternationalTournamentDefinition(
     val organizerId: String,
     val worldRegion: WorldRegion?,
     val confederation: Confederation?,
+    val participatingConfederations: Set<Confederation> = setOfNotNull(confederation),
     val cycleYears: Int,
     val anchorYear: Int,
     val cycleStartYearOffset: Int,
@@ -66,11 +67,17 @@ data class InternationalTournamentDefinition(
         require(confederation == null || worldRegion == confederation.worldRegion) {
             "Confederation and world region do not match."
         }
+        require(participatingConfederations.all { it.worldRegion == worldRegion }) {
+            "All participating confederations must belong to this tournament's region."
+        }
+        require(confederation == null || confederation in participatingConfederations) {
+            "The organizer confederation must be eligible for its own tournament."
+        }
         require((organizerId == "FIFA" ||
             kind == GlobalTournamentKind.CLUB_WORLD_CUP ||
             kind == GlobalTournamentKind.INTERCONTINENTAL_CLUB_CUP) ||
-            confederation != null
-        ) { "Regional tournaments must identify their confederation." }
+            worldRegion != null
+        ) { "Regional tournaments must identify their world region." }
         require(
             (scope == TournamentScope.NATIONAL_TEAMS &&
                 kind !in setOf(
@@ -181,7 +188,8 @@ object GlobalTournamentCatalog {
             cycle: Int,
             anchor: Int,
             startOffset: Int = 0,
-            month: Int = 6
+            month: Int = 6,
+            participatingConfederations: Set<Confederation> = setOfNotNull(confederation)
         ) {
             add(
                 InternationalTournamentDefinition(
@@ -190,8 +198,10 @@ object GlobalTournamentCatalog {
                     scope = TournamentScope.NATIONAL_TEAMS,
                     kind = kind,
                     organizerId = organizer,
-                    worldRegion = confederation?.worldRegion,
+                    worldRegion = confederation?.worldRegion
+                        ?: participatingConfederations.firstOrNull()?.worldRegion,
                     confederation = confederation,
+                    participatingConfederations = participatingConfederations,
                     cycleYears = cycle,
                     anchorYear = anchor,
                     cycleStartYearOffset = startOffset,
@@ -201,16 +211,23 @@ object GlobalTournamentCatalog {
             )
         }
 
-        fun clubs(id: String, name: String, confederation: Confederation) {
+        fun clubs(
+            id: String,
+            name: String,
+            confederation: Confederation?,
+            worldRegion: WorldRegion,
+            participatingConfederations: Set<Confederation> = setOfNotNull(confederation)
+        ) {
             add(
                 InternationalTournamentDefinition(
                     id = id,
                     name = name,
                     scope = TournamentScope.CLUBS,
                     kind = GlobalTournamentKind.CONTINENTAL_CLUB_COMPETITION,
-                    organizerId = confederation.name,
-                    worldRegion = confederation.worldRegion,
+                    organizerId = confederation?.name ?: "ASIA_OCEANIA",
+                    worldRegion = worldRegion,
                     confederation = confederation,
+                    participatingConfederations = participatingConfederations,
                     cycleYears = 1,
                     anchorYear = 2026,
                     cycleStartYearOffset = 0,
@@ -257,12 +274,9 @@ object GlobalTournamentCatalog {
             "CAF", Confederation.CAF, 2, 2025, month = 1
         )
         national(
-            "afc-asian-cup", "AFC Asian Cup", GlobalTournamentKind.CONTINENTAL_CHAMPIONSHIP,
-            "AFC", Confederation.AFC, 4, 2027, month = 1
-        )
-        national(
-            "ofc-nations-cup", "OFC Nations Cup", GlobalTournamentKind.CONTINENTAL_CHAMPIONSHIP,
-            "OFC", Confederation.OFC, 4, 2024
+            "asia-oceania-cup", "Asia–Oceania Cup", GlobalTournamentKind.CONTINENTAL_CHAMPIONSHIP,
+            "ASIA_OCEANIA", null, 4, 2027, month = 1,
+            participatingConfederations = setOf(Confederation.AFC, Confederation.OFC)
         )
         national(
             "concacaf-gold-cup-qualifiers", "CONCACAF Gold Cup Qualifiers",
@@ -273,12 +287,9 @@ object GlobalTournamentCatalog {
             GlobalTournamentKind.QUALIFIERS, "CAF", Confederation.CAF, 2, 2025, -1, 3
         )
         national(
-            "afc-asian-cup-qualifiers", "AFC Asian Cup Qualifiers",
-            GlobalTournamentKind.QUALIFIERS, "AFC", Confederation.AFC, 4, 2027, -2, 3
-        )
-        national(
-            "ofc-nations-cup-qualifiers", "OFC Nations Cup Qualifiers",
-            GlobalTournamentKind.QUALIFIERS, "OFC", Confederation.OFC, 4, 2024, -1, 3
+            "asia-oceania-cup-qualifiers", "Asia–Oceania Cup Qualifiers",
+            GlobalTournamentKind.QUALIFIERS, "ASIA_OCEANIA", null, 4, 2027, -2, 3,
+            setOf(Confederation.AFC, Confederation.OFC)
         )
         national(
             "uefa-world-cup-qualifiers", "UEFA World Cup Qualifiers",
@@ -297,19 +308,21 @@ object GlobalTournamentCatalog {
             GlobalTournamentKind.QUALIFIERS, "CAF", Confederation.CAF, 4, 2026, -2, 3
         )
         national(
-            "afc-world-cup-qualifiers", "AFC World Cup Qualifiers",
-            GlobalTournamentKind.QUALIFIERS, "AFC", Confederation.AFC, 4, 2026, -2, 3
+            "asia-oceania-world-cup-qualifiers", "Asia–Oceania World Cup Qualifiers",
+            GlobalTournamentKind.QUALIFIERS, "ASIA_OCEANIA", null, 4, 2026, -2, 3,
+            setOf(Confederation.AFC, Confederation.OFC)
         )
-        national(
-            "ofc-world-cup-qualifiers", "OFC World Cup Qualifiers",
-            GlobalTournamentKind.QUALIFIERS, "OFC", Confederation.OFC, 4, 2026, -2, 3
+        clubs("uefa-champions-league", "UEFA Champions League", Confederation.UEFA, WorldRegion.EUROPE)
+        clubs("conmebol-libertadores", "Copa Libertadores", Confederation.CONMEBOL, WorldRegion.SOUTH_AMERICA)
+        clubs("concacaf-champions-cup", "CONCACAF Champions Cup", Confederation.CONCACAF, WorldRegion.NORTH_AMERICA)
+        clubs("caf-champions-league", "CAF Champions League", Confederation.CAF, WorldRegion.AFRICA)
+        clubs(
+            "asia-oceania-champions-league",
+            "Asia–Oceania Champions League",
+            null,
+            WorldRegion.ASIA_OCEANIA,
+            setOf(Confederation.AFC, Confederation.OFC)
         )
-        clubs("uefa-champions-league", "UEFA Champions League", Confederation.UEFA)
-        clubs("conmebol-libertadores", "Copa Libertadores", Confederation.CONMEBOL)
-        clubs("concacaf-champions-cup", "CONCACAF Champions Cup", Confederation.CONCACAF)
-        clubs("caf-champions-league", "CAF Champions League", Confederation.CAF)
-        clubs("afc-champions-league", "AFC Champions League", Confederation.AFC)
-        clubs("ofc-champions-league", "OFC Champions League", Confederation.OFC)
         add(
             InternationalTournamentDefinition(
                 id = "fifa-intercontinental-cup",
@@ -380,16 +393,10 @@ object GlobalTournamentCatalog {
             "caf-afcon-qualifier-rules-v1"
         )
         route(
-            "afc-asian-cup-qualification",
-            "afc-asian-cup-qualifiers",
-            "afc-asian-cup",
-            "afc-asian-cup-qualifier-rules-v1"
-        )
-        route(
-            "ofc-nations-cup-qualification",
-            "ofc-nations-cup-qualifiers",
-            "ofc-nations-cup",
-            "ofc-nations-cup-qualifier-rules-v1"
+            "asia-oceania-cup-qualification",
+            "asia-oceania-cup-qualifiers",
+            "asia-oceania-cup",
+            "asia-oceania-cup-qualifier-rules-v1"
         )
         route(
             "uefa-world-cup-direct-qualification",
@@ -409,18 +416,39 @@ object GlobalTournamentCatalog {
             "fifa-world-cup",
             "fifa-playoff-winners-v1"
         )
-        listOf("uefa", "conmebol", "concacaf", "caf", "afc", "ofc").forEach { confederation ->
+        listOf("uefa", "conmebol", "concacaf", "caf", "asia-oceania").forEach { region ->
             route(
-                "$confederation-world-cup-qualification",
-                "$confederation-world-cup-qualifiers",
+                "$region-world-cup-qualification",
+                "$region-world-cup-qualifiers",
                 "fifa-world-cup",
-                "$confederation-world-cup-qualifier-rules-v1"
+                "$region-world-cup-qualifier-rules-v1"
             )
             route(
-                "$confederation-world-cup-playoff-qualification",
-                "$confederation-world-cup-qualifiers",
+                "$region-world-cup-playoff-qualification",
+                "$region-world-cup-qualifiers",
                 "fifa-world-cup-playoffs",
-                "$confederation-world-cup-playoff-qualifier-rules-v1"
+                "$region-world-cup-playoff-qualifier-rules-v1"
+            )
+        }
+        val regionalClubTournaments = listOf(
+            "uefa-champions-league",
+            "conmebol-libertadores",
+            "concacaf-champions-cup",
+            "caf-champions-league",
+            "asia-oceania-champions-league"
+        )
+        regionalClubTournaments.forEach { source ->
+            route(
+                "$source-to-intercontinental-cup",
+                source,
+                "fifa-intercontinental-cup",
+                "$source-intercontinental-cup-qualification-v1"
+            )
+            route(
+                "$source-to-club-world-cup",
+                source,
+                "fifa-club-world-cup",
+                "$source-club-world-cup-qualification-v1"
             )
         }
     }

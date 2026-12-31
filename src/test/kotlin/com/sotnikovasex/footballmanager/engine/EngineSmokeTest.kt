@@ -180,13 +180,26 @@ fun main() {
     check(seededStore.loadInternationalTournaments().map { it.worldRegion }
         .filterNotNull().distinct().size == 5)
     check(Confederation.entries.size == 6)
-    check(Confederation.entries.all { confederation ->
+    check(Confederation.entries.map { it.worldRegion }.distinct().size == 5)
+    check(com.sotnikovasex.footballmanager.domain.WorldRegion.entries.size == 5)
+    check(com.sotnikovasex.footballmanager.domain.WorldRegion.entries.all { region ->
         seededStore.loadInternationalTournaments().any {
             it.kind == GlobalTournamentKind.CONTINENTAL_CHAMPIONSHIP &&
-                it.confederation == confederation
+                it.worldRegion == region
         } && seededStore.loadInternationalTournaments().any {
-            it.id == "${confederation.name.lowercase()}-world-cup-qualifiers"
+            it.kind == GlobalTournamentKind.QUALIFIERS &&
+                it.worldRegion == region &&
+                it.id.endsWith("world-cup-qualifiers")
         }
+    })
+    val asiaOceaniaCup = requireNotNull(
+        seededStore.loadInternationalTournaments().firstOrNull { it.id == "asia-oceania-cup" }
+    )
+    check(asiaOceaniaCup.worldRegion ==
+        com.sotnikovasex.footballmanager.domain.WorldRegion.ASIA_OCEANIA)
+    check(asiaOceaniaCup.participatingConfederations == setOf(Confederation.AFC, Confederation.OFC))
+    check(seededStore.loadInternationalTournaments().none {
+        it.id == "ofc-nations-cup" || it.id == "ofc-champions-league"
     })
     val nationsLeague = requireNotNull(
         seededStore.loadInternationalTournaments().firstOrNull { it.id == "uefa-nations-league" }
