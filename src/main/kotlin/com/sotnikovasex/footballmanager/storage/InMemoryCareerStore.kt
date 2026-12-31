@@ -5,6 +5,11 @@ import com.sotnikovasex.footballmanager.domain.Club
 import com.sotnikovasex.footballmanager.domain.Competition
 import com.sotnikovasex.footballmanager.domain.Player
 import com.sotnikovasex.footballmanager.domain.SeasonCalendar
+import com.sotnikovasex.footballmanager.domain.SeasonState
+import com.sotnikovasex.footballmanager.domain.LeagueTable
+import com.sotnikovasex.footballmanager.domain.FixtureResult
+import com.sotnikovasex.footballmanager.domain.TransferRecord
+import com.sotnikovasex.footballmanager.domain.Contract
 import com.sotnikovasex.footballmanager.engine.MatchResult
 
 class InMemoryCareerStore {
@@ -13,7 +18,12 @@ class InMemoryCareerStore {
     private val clubs = linkedMapOf<String, Club>()
     private val competitions = linkedMapOf<String, Competition>()
     private var seasonCalendar: SeasonCalendar? = null
+    private var seasonState: SeasonState? = null
+    private var leagueTable: LeagueTable? = null
     private val matchArchive = mutableListOf<MatchResult>()
+    private val fixtureResults = linkedMapOf<String, FixtureResult>()
+    private val transferLedger = mutableListOf<TransferRecord>()
+    private val contracts = linkedMapOf<String, Contract>()
 
     fun saveCareer(profile: CareerProfile) {
         careerProfile = profile
@@ -54,6 +64,60 @@ class InMemoryCareerStore {
 
     fun loadSeasonCalendar(): SeasonCalendar? = seasonCalendar
 
+    fun saveSeasonState(state: SeasonState) {
+        seasonState = state
+    }
+
+    fun loadSeasonState(): SeasonState? = seasonState
+
+    fun saveLeagueTable(table: LeagueTable) {
+        leagueTable = table
+    }
+
+    fun loadLeagueTable(): LeagueTable? = leagueTable
+
+    fun archiveFixtureResult(result: FixtureResult) {
+        require(result.fixtureId !in fixtureResults) { "Fixture result is already archived." }
+        fixtureResults[result.fixtureId] = result
+    }
+
+    fun loadFixtureResults(): List<FixtureResult> = fixtureResults.values.toList()
+
+    fun saveContract(contract: Contract) {
+        contracts[contract.playerId] = contract
+    }
+
+    fun loadContract(playerId: String): Contract? = contracts[playerId]
+
+    fun transferPlayer(record: TransferRecord) {
+        require(transferLedger.none { it.id == record.id }) { "Transfer is already recorded." }
+
+        val player = requireNotNull(loadPlayer(record.playerId)) { "Player does not exist." }
+        val source = requireNotNull(loadClub(record.fromClubId)) { "Source club does not exist." }
+        val destination = requireNotNull(loadClub(record.toClubId)) { "Destination club does not exist." }
+
+        require(record.playerId in source.playerIds) { "Player is not in the source club." }
+        require(record.playerId !in destination.playerIds) { "Player is already in the destination club." }
+        require(contracts[record.playerId]?.clubId == record.fromClubId) {
+            "Player contract does not match the source club."
+        }
+
+        saveClub(source.removePlayer(record.playerId))
+        saveClub(destination.addPlayer(record.playerId))
+        val existingContract = requireNotNull(contracts[player.id])
+        saveContract(
+            Contract(
+                playerId = player.id,
+                clubId = record.toClubId,
+                expiresSeasonId = existingContract.expiresSeasonId,
+                weeklyWage = existingContract.weeklyWage
+            )
+        )
+        transferLedger += record
+    }
+
+    fun loadTransferLedger(): List<TransferRecord> = transferLedger.toList()
+
     fun archiveMatch(result: MatchResult) {
         matchArchive += result
     }
@@ -66,6 +130,11 @@ class InMemoryCareerStore {
         clubs.clear()
         competitions.clear()
         seasonCalendar = null
+        seasonState = null
+        leagueTable = null
         matchArchive.clear()
+        fixtureResults.clear()
+        transferLedger.clear()
+        contracts.clear()
     }
 }

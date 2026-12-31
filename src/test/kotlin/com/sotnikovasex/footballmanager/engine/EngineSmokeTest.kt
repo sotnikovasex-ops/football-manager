@@ -17,6 +17,9 @@ import com.sotnikovasex.footballmanager.storage.InMemoryCareerStore
 import com.sotnikovasex.footballmanager.app.CareerRole
 import com.sotnikovasex.footballmanager.app.DashboardCatalog
 import com.sotnikovasex.footballmanager.storage.InitialGameData
+import com.sotnikovasex.footballmanager.domain.SeasonStatus
+import com.sotnikovasex.footballmanager.domain.FixtureResult
+import com.sotnikovasex.footballmanager.domain.TransferRecord
 
 private fun player(id: String, position: Position, skill: Int = 65) = Player(
     id = id,
@@ -159,6 +162,37 @@ fun main() {
     check(seededStore.loadPlayers().size == 66)
     check(seededStore.loadCompetitions().size == 1)
     check(seededStore.loadSeasonCalendar()?.fixtures?.size == 15)
+    check(seededStore.loadLeagueTable()?.standings?.size == 6)
+    check(seededStore.loadSeasonState()?.status == SeasonStatus.ACTIVE)
+    val seedFixture = seededStore.loadSeasonCalendar()?.fixtures?.first()
+    check(seedFixture != null)
+    val seedTable = seededStore.loadLeagueTable()!!.recordResult(seedFixture, 3, 1)
+    val seedWinner = seedTable.standingFor(seedFixture.homeClubId)
+    check(seedWinner.played == 1)
+    check(seedWinner.points == 3)
+    check(seedWinner.goalsFor == 3)
+    val seedState = seededStore.loadSeasonState()!!.completeFixture(seedFixture)
+        .advanceMatchday()
+    seededStore.saveLeagueTable(seedTable)
+    seededStore.saveSeasonState(seedState)
+    seededStore.archiveFixtureResult(FixtureResult(seedFixture.id, 3, 1))
+    check(seededStore.loadFixtureResults().size == 1)
+    check(seededStore.loadSeasonState()?.currentMatchday == 2)
+
+    val transferPlayerId = "north-united-player-11"
+    val transfer = TransferRecord(
+        id = "transfer-1",
+        seasonId = "season-2026-27",
+        playerId = transferPlayerId,
+        fromClubId = "north-united",
+        toClubId = "capital-city",
+        fee = 4_500_000
+    )
+    seededStore.transferPlayer(transfer)
+    check(seededStore.loadClub("north-united")?.playerIds?.contains(transferPlayerId) == false)
+    check(seededStore.loadClub("capital-city")?.playerIds?.contains(transferPlayerId) == true)
+    check(seededStore.loadContract(transferPlayerId)?.clubId == "capital-city")
+    check(seededStore.loadTransferLedger() == listOf(transfer))
     check(seededStore.loadCareer().playerCareer?.status == PlayerCareerStatus.ACTIVE)
     check(seededStore.loadCareer().ownedClubIds.isEmpty())
 

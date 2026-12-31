@@ -10,6 +10,10 @@ import com.sotnikovasex.footballmanager.domain.PlayerCareer
 import com.sotnikovasex.footballmanager.domain.PlayerSkills
 import com.sotnikovasex.footballmanager.domain.Position
 import com.sotnikovasex.footballmanager.domain.SeasonCalendar
+import com.sotnikovasex.footballmanager.domain.LeagueTable
+import com.sotnikovasex.footballmanager.domain.SeasonState
+import com.sotnikovasex.footballmanager.domain.SeasonStatus
+import com.sotnikovasex.footballmanager.domain.Contract
 
 object InitialGameData {
     private val clubSeeds = listOf(
@@ -29,6 +33,14 @@ object InitialGameData {
         clubs.forEach { club ->
             club.playerIds.forEach { playerId ->
                 store.savePlayer(createPlayer(playerId, club.id))
+                store.saveContract(
+                    Contract(
+                        playerId = playerId,
+                        clubId = club.id,
+                        expiresSeasonId = "season-2028-29",
+                        weeklyWage = 25_000
+                    )
+                )
             }
         }
 
@@ -39,7 +51,17 @@ object InitialGameData {
             clubIds = clubs.map { it.id }.toSet()
         )
         store.saveCompetition(competition)
-        store.saveSeasonCalendar(createSeasonCalendar(clubs, competition))
+        val calendar = createSeasonCalendar(clubs, competition)
+        store.saveSeasonCalendar(calendar)
+        store.saveLeagueTable(
+            LeagueTable.create("season-2026-27", clubs.map { it.id })
+        )
+        store.saveSeasonState(
+            SeasonState(
+                seasonId = "season-2026-27",
+                status = SeasonStatus.ACTIVE
+            )
+        )
 
         val startingPlayerId = "north-united-player-01"
         store.saveCareer(
