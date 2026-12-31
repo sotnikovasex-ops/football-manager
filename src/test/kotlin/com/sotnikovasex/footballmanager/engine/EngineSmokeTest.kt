@@ -31,6 +31,19 @@ import com.sotnikovasex.footballmanager.domain.TournamentEntry
 import com.sotnikovasex.footballmanager.domain.TournamentScope
 import com.sotnikovasex.footballmanager.domain.Confederation
 import com.sotnikovasex.footballmanager.domain.GlobalTournamentKind
+import com.sotnikovasex.footballmanager.domain.WorldRegion
+import com.sotnikovasex.footballmanager.domain.FootballAssociation
+import com.sotnikovasex.footballmanager.domain.AssociationDivision
+import com.sotnikovasex.footballmanager.domain.DivisionRules
+import com.sotnikovasex.footballmanager.domain.FootballWorld
+import com.sotnikovasex.footballmanager.domain.DivisionMembership
+import com.sotnikovasex.footballmanager.domain.PromotionRelegationService
+import com.sotnikovasex.footballmanager.domain.ClubStanding
+import com.sotnikovasex.footballmanager.domain.LeagueTable
+import com.sotnikovasex.footballmanager.domain.ClubSeasonPoints
+import com.sotnikovasex.footballmanager.domain.RegionalRatingRules
+import com.sotnikovasex.footballmanager.domain.RegionalRankingService
+import com.sotnikovasex.footballmanager.domain.RoundRobinScheduler
 
 private fun player(id: String, position: Position, skill: Int = 65) = Player(
     id = id,
@@ -54,6 +67,196 @@ private fun team(id: String, outfieldSkill: Int, keeperSkill: Int) = Team(
     players = listOf(player("$id-gk", Position.GK, keeperSkill)) +
         (1..10).map { player("$id-$it", Position.CM, outfieldSkill) }
 )
+
+private fun sampleWorldCatalogTest(store: InMemoryCareerStore) {
+    val oddClubSchedule = RoundRobinScheduler.generate(
+        "odd-season",
+        "odd-league",
+        (1..5).map { "odd-club-$it" },
+        homeAndAway = true
+    )
+    check(oddClubSchedule.fixtures.size == 20)
+    check(oddClubSchedule.fixtures.map { it.matchday }.distinct().size == 10)
+    check(oddClubSchedule.fixtures.groupBy { it.matchday }.values.all { matchday ->
+        matchday.flatMap { listOf(it.homeClubId, it.awayClubId) }.distinct().size ==
+            matchday.size * 2
+    })
+    val homeAwayPairs = oddClubSchedule.fixtures.groupBy {
+        setOf(it.homeClubId, it.awayClubId)
+    }
+    check(homeAwayPairs.size == 10)
+    check(homeAwayPairs.values.all { pair ->
+        pair.size == 2 &&
+            pair[0].homeClubId == pair[1].awayClubId &&
+            pair[0].awayClubId == pair[1].homeClubId
+    })
+    check(runCatching {
+        RoundRobinScheduler.generate("duplicate-season", "league", listOf("a", "a"), false)
+    }.isFailure)
+
+    fun countryCode(index: Int): String = buildString(3) {
+        append(('A'.code + index / (26 * 26)).toChar())
+        append(('A'.code + index / 26 % 26).toChar())
+        append(('A'.code + index % 26).toChar())
+    }
+
+    val associations = (0 until FootballWorld.TARGET_ASSOCIATION_COUNT).map { index ->
+        val code = countryCode(index)
+        val region = WorldRegion.entries[index % WorldRegion.entries.size]
+        val confederation = when (region) {
+            WorldRegion.EUROPE -> Confederation.UEFA
+            WorldRegion.SOUTH_AMERICA -> Confederation.CONMEBOL
+            WorldRegion.NORTH_AMERICA -> Confederation.CONCACAF
+            WorldRegion.AFRICA -> Confederation.CAF
+            WorldRegion.ASIA_OCEANIA ->
+                if (index % 2 == 0) Confederation.AFC else Confederation.OFC
+        }
+        FootballAssociation(
+            id = code.lowercase(),
+            countryCode = code,
+            name = "Fixture Association ${index + 1}",
+            region = region,
+            confederation = confederation
+        )
+    }
+
+    val divisions = mutableListOf<AssociationDivision>()
+    associations.forEachIndexed { index, association ->
+        val topDivisionId = "${association.id}-division-1"
+        val hasSecondTier = index == 0
+        divisions += AssociationDivision(
+            id = topDivisionId,
+            associationId = association.id,
+            tier = 1,
+            name = "Division 1",
+            rules = DivisionRules(
+                clubLimit = 4,
+                homeAndAway = true,
+                relegationPlaces = if (hasSecondTier) 1 else 0
+            ),
+            relegationTargetDivisionId = if (hasSecondTier) "${association.id}-division-2" else null
+        )
+        if (hasSecondTier) {
+            divisions += AssociationDivision(
+                id = "${association.id}-division-2",
+                associationId = association.id,
+                tier = 2,
+                name = "Division 2",
+                rules = DivisionRules(clubLimit = 4, homeAndAway = true, promotionPlaces = 1),
+                promotionTargetDivisionId = topDivisionId
+            )
+        }
+    }
+    val world = FootballWorld("test-world-v1", associations, divisions)
+    check(world.associations.size == 150)
+    check(WorldRegion.entries.all { region -> world.associations.any { it.region == region } })
+    check(world.divisionsForAssociation(associations.first().id).size == 2)
+    val topDivision = world.divisionsForAssociation(associations.first().id).first()
+    val configuredClubIds = (0 until 4).map { "configured-club-$it" }
+    val configuredSchedule = topDivision.createSchedule("configured-season", configuredClubIds)
+    check(configuredSchedule.fixtures.size == 12)
+    check(topDivision.createTable("configured-season", configuredClubIds).pointsForWin == 3)
+    check(runCatching {
+        topDivision.createSchedule("oversized-season", configuredClubIds + "extra-club")
+    }.isFailure)
+    check(runCatching {
+        FootballWorld("invalid-world", associations.dropLast(1), divisions)
+    }.isFailure)
+    store.saveFootballWorld(world)
+    check(store.loadFootballWorld() == world)
+
+    val customPointsTable = LeagueTable.create(
+        "custom-points-season",
+        listOf("custom-home", "custom-away"),
+        pointsForWin = 5,
+        pointsForDraw = 2,
+        pointsForLoss = 0
+    ).recordResult(
+        Fixture("custom-match", "custom-league", 1, "custom-home", "custom-away"),
+        homeGoals = 2,
+        awayGoals = 0
+    )
+    check(customPointsTable.pointsFor(customPointsTable.standingFor("custom-home")) == 5)
+    check(customPointsTable.rankedStandings().first().clubId == "custom-home")
+
+    val memberships = mutableListOf<DivisionMembership>()
+    val tables = linkedMapOf<String, LeagueTable>()
+    divisions.forEach { division ->
+        val clubCount = if (division.associationId == associations.first().id) 4 else 2
+        val clubs = (0 until clubCount).map { index ->
+            "${division.id}-club-$index"
+        }
+        memberships += clubs.map {
+            DivisionMembership("test-season", division.id, it)
+        }
+        val standings = when {
+            division.associationId == associations.first().id && division.tier == 1 ->
+                listOf(
+                    ClubStanding(clubs[0], played = 3, won = 3),
+                    ClubStanding(clubs[1], played = 3, won = 2, drawn = 1),
+                    ClubStanding(clubs[2], played = 3, won = 1, drawn = 1, lost = 1),
+                    ClubStanding(clubs[3], played = 3, lost = 3)
+                )
+            division.associationId == associations.first().id && division.tier == 2 ->
+                listOf(
+                    ClubStanding(clubs[0], played = 3, won = 3),
+                    ClubStanding(clubs[1], played = 3, won = 2, drawn = 1),
+                    ClubStanding(clubs[2], played = 3, won = 1, drawn = 1, lost = 1),
+                    ClubStanding(clubs[3], played = 3, lost = 3)
+                )
+            else -> clubs.map { ClubStanding(it) }
+        }
+        tables[division.id] = LeagueTable("test-season", standings)
+    }
+    val movement = PromotionRelegationService.resolve(
+        world,
+        "test-season",
+        "next-season",
+        memberships,
+        tables
+    )
+    check(movement.movements.size == 2)
+    check(movement.movements.count { it.toDivisionId == "${associations.first().id}-division-1" } == 1)
+    check(movement.movements.count { it.toDivisionId == "${associations.first().id}-division-2" } == 1)
+    check(movement.memberships.size == memberships.size)
+    check(movement.memberships.all { it.seasonId == "next-season" })
+
+    val asiaAssociations = associations.filter { it.region == WorldRegion.ASIA_OCEANIA }
+    val points = (2025..2029).flatMap { seasonYear ->
+        listOf(
+            ClubSeasonPoints(
+                "asia-club-a",
+                asiaAssociations[0].id,
+                WorldRegion.ASIA_OCEANIA,
+                seasonYear,
+                100
+            ),
+            ClubSeasonPoints(
+                "asia-club-o",
+                asiaAssociations[1].id,
+                WorldRegion.ASIA_OCEANIA,
+                seasonYear,
+                70
+            )
+        )
+    }
+    val rating = RegionalRankingService.calculate(
+        WorldRegion.ASIA_OCEANIA,
+        2030,
+        RegionalRatingRules("regional-coefficient-v1"),
+        points
+    )
+    check(rating.associations.first().associationId == asiaAssociations.first().id)
+    check(rating.clubs.first().clubId == "asia-club-a")
+    store.saveRegionalRatingSnapshot(rating)
+    check(
+        store.loadRegionalRatingSnapshot(
+            WorldRegion.ASIA_OCEANIA,
+            2030,
+            "regional-coefficient-v1"
+        ) == rating
+    )
+}
 
 fun main() {
     val home = team("home", 72, 68)
@@ -170,6 +373,7 @@ fun main() {
     check(DashboardCatalog.state(CareerRole.OWNER).actions.size == 4)
 
     val seededStore = InitialGameData.createStore()
+    sampleWorldCatalogTest(seededStore)
     check(seededStore.loadClubs().size == 6)
     check(seededStore.loadPlayers().size == 66)
     check(seededStore.loadCompetitions().size == 2)

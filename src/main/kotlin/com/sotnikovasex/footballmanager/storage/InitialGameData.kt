@@ -4,7 +4,6 @@ import com.sotnikovasex.footballmanager.domain.CareerProfile
 import com.sotnikovasex.footballmanager.domain.Club
 import com.sotnikovasex.footballmanager.domain.Competition
 import com.sotnikovasex.footballmanager.domain.CompetitionType
-import com.sotnikovasex.footballmanager.domain.Fixture
 import com.sotnikovasex.footballmanager.domain.Player
 import com.sotnikovasex.footballmanager.domain.PlayerCareer
 import com.sotnikovasex.footballmanager.domain.PlayerSkills
@@ -28,6 +27,7 @@ import com.sotnikovasex.footballmanager.domain.CupBracket
 import com.sotnikovasex.footballmanager.domain.NationalTeam
 import com.sotnikovasex.footballmanager.domain.TransferWindow
 import com.sotnikovasex.footballmanager.domain.GlobalTournamentCatalog
+import com.sotnikovasex.footballmanager.domain.RoundRobinScheduler
 
 object InitialGameData {
     private val clubSeeds = listOf(
@@ -218,30 +218,12 @@ object InitialGameData {
     private fun createSeasonCalendar(
         clubs: List<Club>,
         competition: Competition
-    ): SeasonCalendar {
-        val fixtures = mutableListOf<Fixture>()
-        var rotation = clubs.indices.toList()
-
-        for (matchday in 1 until clubs.size) {
-            for (pair in 0 until clubs.size / 2) {
-                val first = rotation[pair]
-                val second = rotation[clubs.lastIndex - pair]
-                val home = if ((matchday + pair) % 2 == 0) first else second
-                val away = if (home == first) second else first
-                fixtures += Fixture(
-                    id = "${competition.id}-m${fixtures.size + 1}",
-                    competitionId = competition.id,
-                    matchday = matchday,
-                    homeClubId = clubs[home].id,
-                    awayClubId = clubs[away].id
-                )
-            }
-            rotation = listOf(rotation.first(), rotation.last()) +
-                rotation.subList(1, rotation.lastIndex)
-        }
-
-        return SeasonCalendar("season-2026-27", fixtures)
-    }
+    ): SeasonCalendar = RoundRobinScheduler.generate(
+        seasonId = "season-2026-27",
+        competitionId = competition.id,
+        clubIds = clubs.map { it.id },
+        homeAndAway = false
+    )
 
     private data class ClubSeed(
         val id: String,

@@ -49,14 +49,31 @@ data class ClubStanding(
 
 data class LeagueTable(
     val seasonId: String,
-    val standings: List<ClubStanding>
+    val standings: List<ClubStanding>,
+    val pointsForWin: Int = 3,
+    val pointsForDraw: Int = 1,
+    val pointsForLoss: Int = 0
 ) {
     init {
         require(seasonId.isNotBlank()) { "Season id must not be blank." }
+        require(pointsForWin > pointsForDraw && pointsForDraw >= pointsForLoss && pointsForLoss >= 0) {
+            "League points must satisfy win > draw >= loss >= 0."
+        }
         require(standings.map { it.clubId }.distinct().size == standings.size) {
             "A club can appear in the table only once."
         }
     }
+
+    fun rankedStandings(): List<ClubStanding> = sorted(
+        standings,
+        pointsForWin,
+        pointsForDraw,
+        pointsForLoss
+    )
+
+    fun pointsFor(standing: ClubStanding): Int =
+        standing.won * pointsForWin + standing.drawn * pointsForDraw +
+            standing.lost * pointsForLoss
 
     fun recordResult(
         fixture: Fixture,
@@ -85,7 +102,9 @@ data class LeagueTable(
                     else -> standing
                 }
             }
-        return copy(standings = sorted(updated))
+        return copy(
+            standings = sorted(updated, pointsForWin, pointsForDraw, pointsForLoss)
+        )
     }
 
     fun standingFor(clubId: String): ClubStanding =
@@ -117,15 +136,36 @@ data class LeagueTable(
     }
 
     companion object {
-        fun create(seasonId: String, clubIds: Collection<String>): LeagueTable =
+        fun create(
+            seasonId: String,
+            clubIds: Collection<String>,
+            pointsForWin: Int = 3,
+            pointsForDraw: Int = 1,
+            pointsForLoss: Int = 0
+        ): LeagueTable =
             LeagueTable(
                 seasonId,
-                sorted(clubIds.map(::ClubStanding))
+                sorted(
+                    clubIds.map(::ClubStanding),
+                    pointsForWin,
+                    pointsForDraw,
+                    pointsForLoss
+                ),
+                pointsForWin,
+                pointsForDraw,
+                pointsForLoss
             )
 
-        fun sorted(standings: Collection<ClubStanding>): List<ClubStanding> =
+        fun sorted(
+            standings: Collection<ClubStanding>,
+            pointsForWin: Int = 3,
+            pointsForDraw: Int = 1,
+            pointsForLoss: Int = 0
+        ): List<ClubStanding> =
             standings.sortedWith(
-                compareByDescending<ClubStanding> { it.points }
+                compareByDescending<ClubStanding> {
+                    it.won * pointsForWin + it.drawn * pointsForDraw + it.lost * pointsForLoss
+                }
                     .thenByDescending { it.goalDifference }
                     .thenByDescending { it.goalsFor }
                     .thenBy { it.clubId }

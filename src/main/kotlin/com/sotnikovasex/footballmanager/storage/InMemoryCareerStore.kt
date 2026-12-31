@@ -20,9 +20,12 @@ import com.sotnikovasex.footballmanager.domain.CompetitionType
 import com.sotnikovasex.footballmanager.domain.InternationalTournamentDefinition
 import com.sotnikovasex.footballmanager.domain.QualificationRoute
 import com.sotnikovasex.footballmanager.domain.TournamentEdition
+import com.sotnikovasex.footballmanager.domain.FootballWorld
+import com.sotnikovasex.footballmanager.domain.RegionalRatingSnapshot
+import com.sotnikovasex.footballmanager.domain.WorldRegion
 import com.sotnikovasex.footballmanager.engine.MatchResult
 
-class InMemoryCareerStore : SeasonStore {
+class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
     private var careerProfile: CareerProfile = CareerProfile()
     private val players = linkedMapOf<String, Player>()
     private val clubs = linkedMapOf<String, Club>()
@@ -43,6 +46,8 @@ class InMemoryCareerStore : SeasonStore {
     private val internationalTournaments = linkedMapOf<String, InternationalTournamentDefinition>()
     private val qualificationRoutes = linkedMapOf<String, QualificationRoute>()
     private val tournamentEditions = linkedMapOf<String, TournamentEdition>()
+    private var footballWorld: FootballWorld? = null
+    private val regionalRatingSnapshots = linkedMapOf<String, RegionalRatingSnapshot>()
 
     fun saveCareer(profile: CareerProfile) {
         careerProfile = profile
@@ -390,6 +395,27 @@ class InMemoryCareerStore : SeasonStore {
 
     fun loadTournamentEditions(): List<TournamentEdition> = tournamentEditions.values.toList()
 
+    override fun saveFootballWorld(world: FootballWorld) {
+        footballWorld = world
+    }
+
+    override fun loadFootballWorld(): FootballWorld? = footballWorld
+
+    override fun saveRegionalRatingSnapshot(snapshot: RegionalRatingSnapshot) {
+        val key = "${snapshot.region}:${snapshot.asOfYear}:${snapshot.rulesVersion}"
+        regionalRatingSnapshots[key] = snapshot
+    }
+
+    override fun loadRegionalRatingSnapshot(
+        region: WorldRegion,
+        asOfYear: Int,
+        rulesVersion: String
+    ): RegionalRatingSnapshot? =
+        regionalRatingSnapshots["$region:$asOfYear:$rulesVersion"]
+
+    fun loadRegionalRatingSnapshots(): List<RegionalRatingSnapshot> =
+        regionalRatingSnapshots.values.toList()
+
     fun archiveMatch(result: MatchResult) {
         matchArchive += result
     }
@@ -417,5 +443,7 @@ class InMemoryCareerStore : SeasonStore {
         internationalTournaments.clear()
         qualificationRoutes.clear()
         tournamentEditions.clear()
+        footballWorld = null
+        regionalRatingSnapshots.clear()
     }
 }
