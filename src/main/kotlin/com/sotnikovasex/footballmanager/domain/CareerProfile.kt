@@ -49,6 +49,13 @@ data class CareerProfile(
         return copy(ownedClubIds = ownedClubIds + clubId)
     }
 
+    fun sellClub(clubId: String): CareerProfile {
+        require(clubId in ownedClubIds) { "Club is not owned." }
+        return copy(ownedClubIds = ownedClubIds - clubId)
+    }
+
+    fun leaveCoaching(): CareerProfile = copy(coachTarget = null)
+
     companion object {
         const val MAX_OWNED_CLUBS = 5
     }

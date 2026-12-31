@@ -8,6 +8,15 @@ import com.sotnikovasex.footballmanager.domain.CareerProfile
 import com.sotnikovasex.footballmanager.domain.CoachTarget
 import com.sotnikovasex.footballmanager.domain.PlayerCareer
 import com.sotnikovasex.footballmanager.domain.PlayerCareerStatus
+import com.sotnikovasex.footballmanager.domain.Club
+import com.sotnikovasex.footballmanager.domain.Competition
+import com.sotnikovasex.footballmanager.domain.CompetitionType
+import com.sotnikovasex.footballmanager.domain.Fixture
+import com.sotnikovasex.footballmanager.domain.SeasonCalendar
+import com.sotnikovasex.footballmanager.storage.InMemoryCareerStore
+import com.sotnikovasex.footballmanager.app.CareerRole
+import com.sotnikovasex.footballmanager.app.DashboardCatalog
+import com.sotnikovasex.footballmanager.storage.InitialGameData
 
 private fun player(id: String, position: Position, skill: Int = 65) = Player(
     id = id,
@@ -107,5 +116,51 @@ fun main() {
     check(multiRoleCareer.ownedClubIds.size == CareerProfile.MAX_OWNED_CLUBS)
     check(runCatching { multiRoleCareer.acquireClub("club-6") }.isFailure)
     check(runCatching { multiRoleCareer.startCoaching(CoachTarget.NationalTeam("national-team")) }.isFailure)
+
+    val club = Club("club-1", "Московский клуб")
+        .addPlayer("career-player")
+        .removePlayer("career-player")
+        .addPlayer("career-player")
+    check(club.playerIds == setOf("career-player"))
+    check(runCatching { club.addPlayer("career-player") }.isFailure)
+
+    val competition = Competition(
+        "league-1",
+        "Высшая лига",
+        CompetitionType.LEAGUE,
+        setOf("club-1", "club-2")
+    )
+    val calendar = SeasonCalendar("season-2026")
+        .schedule(Fixture("fixture-1", "league-1", 1, "club-1", "club-2"))
+    check(runCatching {
+        calendar.schedule(Fixture("fixture-1", "league-1", 2, "club-2", "club-1"))
+    }.isFailure)
+
+    val store = InMemoryCareerStore()
+    store.saveCareer(multiRoleCareer)
+    store.savePlayer(elite)
+    store.saveClub(club)
+    store.saveCompetition(competition)
+    store.saveSeasonCalendar(calendar)
+    store.archiveMatch(first)
+    check(store.loadCareer() == multiRoleCareer)
+    check(store.loadPlayer("elite") == elite)
+    check(store.loadClub("club-1") == club)
+    check(store.loadCompetition("league-1") == competition)
+    check(store.loadSeasonCalendar() == calendar)
+    check(store.loadMatchArchive() == listOf(first))
+
+    check(DashboardCatalog.state(CareerRole.PLAYER).titleRu == "Игрок")
+    check(DashboardCatalog.state(CareerRole.COACH).actions.all { it.role == CareerRole.COACH })
+    check(DashboardCatalog.state(CareerRole.OWNER).actions.size == 4)
+
+    val seededStore = InitialGameData.createStore()
+    check(seededStore.loadClubs().size == 6)
+    check(seededStore.loadPlayers().size == 66)
+    check(seededStore.loadCompetitions().size == 1)
+    check(seededStore.loadSeasonCalendar()?.fixtures?.size == 15)
+    check(seededStore.loadCareer().playerCareer?.status == PlayerCareerStatus.ACTIVE)
+    check(seededStore.loadCareer().ownedClubIds.isEmpty())
+
     println("Engine smoke tests passed.")
 }
