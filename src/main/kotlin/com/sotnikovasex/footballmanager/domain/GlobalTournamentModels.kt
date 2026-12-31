@@ -129,7 +129,8 @@ data class TournamentEdition(
     val eventYear: Int,
     val status: TournamentEditionStatus,
     val rulesVersion: String,
-    val entries: List<TournamentEntry> = emptyList()
+    val entries: List<TournamentEntry> = emptyList(),
+    val scope: TournamentScope = TournamentScope.NATIONAL_TEAMS
 ) {
     init {
         require(id.isNotBlank()) { "Edition id must not be blank." }
@@ -138,6 +139,9 @@ data class TournamentEdition(
         require(rulesVersion.isNotBlank()) { "Rules version must not be blank." }
         require(entries.map { it.participantId }.distinct().size == entries.size) {
             "Tournament participants must be unique."
+        }
+        require(entries.all { it.scope == scope }) {
+            "Tournament entry scope does not match the edition."
         }
     }
 }

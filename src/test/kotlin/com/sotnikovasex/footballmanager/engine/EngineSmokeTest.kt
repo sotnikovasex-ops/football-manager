@@ -44,6 +44,10 @@ import com.sotnikovasex.footballmanager.domain.ClubSeasonPoints
 import com.sotnikovasex.footballmanager.domain.RegionalRatingRules
 import com.sotnikovasex.footballmanager.domain.RegionalRankingService
 import com.sotnikovasex.footballmanager.domain.RoundRobinScheduler
+import com.sotnikovasex.footballmanager.domain.QualificationPolicy
+import com.sotnikovasex.footballmanager.domain.QualificationSelection
+import com.sotnikovasex.footballmanager.domain.QualificationSourceSnapshot
+import com.sotnikovasex.footballmanager.domain.QualificationService
 import com.sotnikovasex.footballmanager.storage.WorldCatalogTsvLoader
 import java.io.StringReader
 
@@ -504,6 +508,73 @@ fun main() {
     check(seededStore.loadTournamentEdition(euroEdition.id) == euroEdition)
     check(runCatching {
         seededStore.saveTournamentEdition(euroEdition.copy(eventYear = 2029))
+    }.isFailure)
+    val nationsLeagueRoute = requireNotNull(
+        seededStore.loadQualificationRoutes().firstOrNull {
+            it.id == "uefa-nations-league-to-euro-playoffs"
+        }
+    )
+    val euroPlayoffDefinition = requireNotNull(
+        seededStore.loadInternationalTournaments().firstOrNull {
+            it.id == nationsLeagueRoute.targetTournamentId
+        }
+    )
+    val euroPlayoffEdition = TournamentEdition(
+        id = "uefa-euro-playoffs-2028",
+        tournamentId = euroPlayoffDefinition.id,
+        eventYear = 2028,
+        status = TournamentEditionStatus.PLANNED,
+        rulesVersion = euroPlayoffDefinition.rulesVersion
+    )
+    val nationsLeagueResults = QualificationSourceSnapshot(
+        tournamentId = "uefa-nations-league",
+        eventYear = 2026,
+        completed = true,
+        rankedParticipantIds = listOf("country-a", "country-b", "country-c", "country-d"),
+        scope = TournamentScope.NATIONAL_TEAMS
+    )
+    val nationsLeaguePolicy = QualificationPolicy(
+        ruleId = nationsLeagueRoute.ruleId,
+        version = "uefa-nations-league-playoff-v1",
+        selection = QualificationSelection.BEST_UNQUALIFIED,
+        slots = 2
+    )
+    val qualifiedByNationsLeague = QualificationService.apply(
+        route = nationsLeagueRoute,
+        policy = nationsLeaguePolicy,
+        source = nationsLeagueResults,
+        target = euroPlayoffEdition,
+        alreadyQualifiedParticipantIds = setOf("country-a", "country-c")
+    )
+    check(qualifiedByNationsLeague.targetEdition.entries.map { it.participantId } ==
+        listOf("country-b", "country-d"))
+    check(qualifiedByNationsLeague.snapshot.entries.all {
+        it.qualificationRouteId == nationsLeagueRoute.id
+    })
+    seededStore.saveTournamentEdition(qualifiedByNationsLeague.targetEdition)
+    seededStore.saveQualificationSnapshot(qualifiedByNationsLeague.snapshot)
+    check(
+        seededStore.loadQualificationSnapshot(
+            nationsLeagueRoute.id,
+            2028,
+            nationsLeaguePolicy.version
+        ) == qualifiedByNationsLeague.snapshot
+    )
+    val repeatedQualification = QualificationService.apply(
+        route = nationsLeagueRoute,
+        policy = nationsLeaguePolicy,
+        source = nationsLeagueResults,
+        target = qualifiedByNationsLeague.targetEdition,
+        alreadyQualifiedParticipantIds = setOf("country-a", "country-c")
+    )
+    check(repeatedQualification.snapshot == qualifiedByNationsLeague.snapshot)
+    check(runCatching {
+        QualificationService.apply(
+            route = nationsLeagueRoute,
+            policy = nationsLeaguePolicy,
+            source = nationsLeagueResults.copy(completed = false),
+            target = euroPlayoffEdition
+        )
     }.isFailure)
     check(seededStore.loadSeasonCalendar()?.fixtures?.size == 15)
     check(seededStore.loadLeagueTable()?.standings?.size == 6)

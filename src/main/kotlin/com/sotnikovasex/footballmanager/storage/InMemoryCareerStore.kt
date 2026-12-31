@@ -23,6 +23,7 @@ import com.sotnikovasex.footballmanager.domain.TournamentEdition
 import com.sotnikovasex.footballmanager.domain.FootballWorld
 import com.sotnikovasex.footballmanager.domain.RegionalRatingSnapshot
 import com.sotnikovasex.footballmanager.domain.WorldRegion
+import com.sotnikovasex.footballmanager.domain.QualificationSnapshot
 import com.sotnikovasex.footballmanager.engine.MatchResult
 
 class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
@@ -46,6 +47,7 @@ class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
     private val internationalTournaments = linkedMapOf<String, InternationalTournamentDefinition>()
     private val qualificationRoutes = linkedMapOf<String, QualificationRoute>()
     private val tournamentEditions = linkedMapOf<String, TournamentEdition>()
+    private val qualificationSnapshots = linkedMapOf<String, QualificationSnapshot>()
     private val footballWorlds = linkedMapOf<String, FootballWorld>()
     private var activeWorldVersion: String? = null
     private val regionalRatingSnapshots = linkedMapOf<String, RegionalRatingSnapshot>()
@@ -389,8 +391,8 @@ class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
         require(definition.rulesVersion == edition.rulesVersion) {
             "Edition must pin the configured rules version."
         }
-        require(edition.entries.all { it.scope == definition.scope }) {
-            "Tournament entry scope does not match tournament scope."
+        require(edition.scope == definition.scope) {
+            "Tournament edition scope does not match tournament definition."
         }
         require(edition.entries.all { entry ->
             entry.qualificationRouteId == null ||
@@ -403,6 +405,45 @@ class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
         tournamentEditions[editionId]
 
     fun loadTournamentEditions(): List<TournamentEdition> = tournamentEditions.values.toList()
+
+    fun saveQualificationSnapshot(snapshot: QualificationSnapshot) {
+        val route = requireNotNull(qualificationRoutes[snapshot.routeId]) {
+            "Qualification route does not exist."
+        }
+        require(route.sourceTournamentId == snapshot.sourceTournamentId &&
+            route.targetTournamentId == snapshot.targetTournamentId
+        ) { "Qualification snapshot does not match its route." }
+        val sourceDefinition = requireNotNull(internationalTournaments[snapshot.sourceTournamentId]) {
+            "Qualification source tournament does not exist."
+        }
+        val targetDefinition = requireNotNull(internationalTournaments[snapshot.targetTournamentId]) {
+            "Qualification target tournament does not exist."
+        }
+        require(sourceDefinition.isEditionYear(snapshot.sourceEventYear) &&
+            targetDefinition.isEditionYear(snapshot.targetEventYear)
+        ) { "Qualification snapshot years do not match tournament cycles." }
+        require(sourceDefinition.scope == targetDefinition.scope &&
+            snapshot.entries.all { it.scope == targetDefinition.scope }
+        ) { "Qualification snapshot has an invalid participant scope." }
+        require(tournamentEditions.values.any {
+            it.tournamentId == snapshot.targetTournamentId &&
+                it.eventYear == snapshot.targetEventYear &&
+                it.entries.containsAll(snapshot.entries)
+        }) { "Qualification snapshot entries must be present in the target edition." }
+        val key = "${snapshot.routeId}:${snapshot.targetEventYear}:${snapshot.policyVersion}"
+        val existing = qualificationSnapshots[key]
+        require(existing == null || existing == snapshot) {
+            "Qualification snapshots are immutable."
+        }
+        qualificationSnapshots[key] = snapshot
+    }
+
+    fun loadQualificationSnapshot(
+        routeId: String,
+        targetEventYear: Int,
+        policyVersion: String
+    ): QualificationSnapshot? =
+        qualificationSnapshots["$routeId:$targetEventYear:$policyVersion"]
 
     override fun saveFootballWorld(world: FootballWorld) {
         val existing = footballWorlds[world.version]
@@ -464,6 +505,7 @@ class InMemoryCareerStore : SeasonStore, WorldCatalogStore {
         internationalTournaments.clear()
         qualificationRoutes.clear()
         tournamentEditions.clear()
+        qualificationSnapshots.clear()
         footballWorlds.clear()
         activeWorldVersion = null
         regionalRatingSnapshots.clear()
