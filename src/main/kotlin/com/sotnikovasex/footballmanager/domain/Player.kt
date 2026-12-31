@@ -67,7 +67,8 @@ data class Player(
     val name: String,
     val position: Position,
     val skills: PlayerSkills,
-    val traits: Set<Trait> = emptySet()
+    val traits: Set<Trait> = emptySet(),
+    val condition: PlayerCondition = PlayerCondition()
 ) {
     init {
         require(id.isNotBlank()) { "Player id must not be blank." }

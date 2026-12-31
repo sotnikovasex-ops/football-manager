@@ -13,7 +13,10 @@ object TrainingService {
             else -> 0
         }
         val adjusted = adjustedSkills(player.skills, plan.focus, unit)
-        val trained = player.copy(skills = adjusted)
+        val trained = player.copy(
+            skills = adjusted,
+            condition = player.condition.afterTraining(plan.intensityPercent)
+        )
         val after = adjusted.all().average().toInt()
 
         return TrainingOutcome(
@@ -23,10 +26,15 @@ object TrainingService {
                 planId = plan.id,
                 focus = plan.focus,
                 overallBefore = before,
-                overallAfter = after
+                overallAfter = after,
+                fitnessBefore = player.condition.fitness,
+                fitnessAfter = trained.condition.fitness
             )
         )
     }
+
+    fun recover(player: Player, restDays: Int = 1): Player =
+        player.copy(condition = player.condition.recover(restDays))
 
     private fun adjustedSkills(
         skills: PlayerSkills,

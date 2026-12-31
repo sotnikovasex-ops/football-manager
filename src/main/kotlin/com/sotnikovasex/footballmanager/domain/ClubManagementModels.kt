@@ -40,8 +40,8 @@ data class ClubFinances(
     fun receiveTransfer(amount: Long): ClubFinances {
         require(amount >= 0) { "Transfer income cannot be negative." }
         return copy(
-            balance = balance + amount,
-            transferBudget = transferBudget + amount
+            balance = Math.addExact(balance, amount),
+            transferBudget = Math.addExact(transferBudget, amount)
         )
     }
 }

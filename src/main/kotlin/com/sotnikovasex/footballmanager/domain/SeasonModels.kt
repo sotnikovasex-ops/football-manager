@@ -64,6 +64,15 @@ data class LeagueTable(
         awayGoals: Int
     ): LeagueTable {
         require(homeGoals >= 0 && awayGoals >= 0) { "Goals cannot be negative." }
+        require(fixture.homeClubId != fixture.awayClubId) {
+            "A club cannot play against itself."
+        }
+        require(standings.any { it.clubId == fixture.homeClubId }) {
+            "Home club is not part of this league table."
+        }
+        require(standings.any { it.clubId == fixture.awayClubId }) {
+            "Away club is not part of this league table."
+        }
         val home = standingFor(fixture.homeClubId)
         val away = standingFor(fixture.awayClubId)
         val homeUpdated = updateStanding(home, fixture, homeGoals, awayGoals, isHome = true)
@@ -152,9 +161,27 @@ data class SeasonState(
         return copy(completedFixtureIds = completedFixtureIds + fixture.id)
     }
 
-    fun advanceMatchday(): SeasonState =
-        copy(currentMatchday = currentMatchday + 1)
+    fun advanceMatchday(calendar: SeasonCalendar): SeasonState {
+        require(status == SeasonStatus.ACTIVE) { "Season is not active." }
+        require(calendar.seasonId == seasonId) { "Calendar belongs to another season." }
+        val currentFixtures = calendar.fixturesForMatchday(currentMatchday)
+        require(currentFixtures.isNotEmpty()) { "Current matchday has no fixtures." }
+        require(currentFixtures.all { it.id in completedFixtureIds }) {
+            "All fixtures in the current matchday must be completed."
+        }
+        val nextMatchday = calendar.fixtures
+            .filter { it.id !in completedFixtureIds }
+            .minOfOrNull { it.matchday }
+        return if (nextMatchday == null) copy(status = SeasonStatus.FINISHED)
+        else copy(currentMatchday = nextMatchday)
+    }
 
-    fun finish(): SeasonState =
-        copy(status = SeasonStatus.FINISHED)
+    fun finish(calendar: SeasonCalendar): SeasonState {
+        require(status == SeasonStatus.ACTIVE) { "Season is not active." }
+        require(calendar.seasonId == seasonId) { "Calendar belongs to another season." }
+        require(calendar.fixtures.all { it.id in completedFixtureIds }) {
+            "Every season fixture must be completed before finishing."
+        }
+        return copy(status = SeasonStatus.FINISHED)
+    }
 }

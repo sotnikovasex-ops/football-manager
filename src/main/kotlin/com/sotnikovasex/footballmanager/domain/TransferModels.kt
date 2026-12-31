@@ -1,5 +1,19 @@
 package com.sotnikovasex.footballmanager.domain
 
+data class TransferWindow(
+    val seasonId: String,
+    val firstMatchday: Int,
+    val lastMatchday: Int
+) {
+    init {
+        require(seasonId.isNotBlank()) { "Season id must not be blank." }
+        require(firstMatchday > 0) { "First matchday must be positive." }
+        require(lastMatchday >= firstMatchday) { "Transfer window end precedes its start." }
+    }
+
+    fun isOpen(matchday: Int): Boolean = matchday in firstMatchday..lastMatchday
+}
+
 data class TransferRecord(
     val id: String,
     val seasonId: String,

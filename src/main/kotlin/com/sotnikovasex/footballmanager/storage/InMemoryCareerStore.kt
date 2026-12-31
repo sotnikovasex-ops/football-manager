@@ -15,9 +15,11 @@ import com.sotnikovasex.footballmanager.domain.TrainingResult
 import com.sotnikovasex.footballmanager.domain.ClubManagementState
 import com.sotnikovasex.footballmanager.domain.CupBracket
 import com.sotnikovasex.footballmanager.domain.NationalTeam
+import com.sotnikovasex.footballmanager.domain.TransferWindow
+import com.sotnikovasex.footballmanager.domain.CompetitionType
 import com.sotnikovasex.footballmanager.engine.MatchResult
 
-class InMemoryCareerStore {
+class InMemoryCareerStore : SeasonStore {
     private var careerProfile: CareerProfile = CareerProfile()
     private val players = linkedMapOf<String, Player>()
     private val clubs = linkedMapOf<String, Club>()
@@ -28,6 +30,7 @@ class InMemoryCareerStore {
     private val matchArchive = mutableListOf<MatchResult>()
     private val fixtureResults = linkedMapOf<String, FixtureResult>()
     private val transferLedger = mutableListOf<TransferRecord>()
+    private val transferWindows = linkedMapOf<String, TransferWindow>()
     private val contracts = linkedMapOf<String, Contract>()
     private val trainingPlans = linkedMapOf<String, TrainingPlan>()
     private val trainingResults = mutableListOf<TrainingResult>()
@@ -45,19 +48,25 @@ class InMemoryCareerStore {
         players[player.id] = player
     }
 
-    fun loadPlayer(playerId: String): Player? = players[playerId]
+    override fun loadPlayer(playerId: String): Player? = players[playerId]
 
     fun loadPlayers(): List<Player> = players.values.toList()
 
     fun saveClub(club: Club) {
+        require(clubs.values.none { existing ->
+            existing.id != club.id && existing.playerIds.any(club.playerIds::contains)
+        }) { "A player cannot belong to multiple clubs at the same time." }
         clubs[club.id] = club
     }
 
-    fun loadClub(clubId: String): Club? = clubs[clubId]
+    override fun loadClub(clubId: String): Club? = clubs[clubId]
 
     fun loadClubs(): List<Club> = clubs.values.toList()
 
     fun saveCompetition(competition: Competition) {
+        require(competition.clubIds.all(clubs::containsKey)) {
+            "Every competition club must exist in the career."
+        }
         competitions[competition.id] = competition
     }
 
@@ -66,52 +75,184 @@ class InMemoryCareerStore {
     fun loadCompetitions(): List<Competition> = competitions.values.toList()
 
     fun saveSeasonCalendar(calendar: SeasonCalendar) {
+        require(calendar.fixtures.all { fixture ->
+            val competition = competitions[fixture.competitionId]
+            competition != null &&
+                fixture.homeClubId in competition.clubIds &&
+                fixture.awayClubId in competition.clubIds &&
+                fixture.homeClubId in clubs &&
+                fixture.awayClubId in clubs
+        }) { "Every fixture must reference registered competition clubs." }
         seasonCalendar = calendar
     }
 
-    fun loadSeasonCalendar(): SeasonCalendar? = seasonCalendar
+    override fun loadSeasonCalendar(): SeasonCalendar? = seasonCalendar
 
     fun saveSeasonState(state: SeasonState) {
+        require(seasonCalendar?.seasonId == state.seasonId) {
+            "Season state must match the configured calendar."
+        }
         seasonState = state
     }
 
-    fun loadSeasonState(): SeasonState? = seasonState
+    override fun loadSeasonState(): SeasonState? = seasonState
 
     fun saveLeagueTable(table: LeagueTable) {
+        val calendar = requireNotNull(seasonCalendar) { "Season calendar is not initialized." }
+        val competitionId = calendar.fixtures.firstOrNull()?.competitionId
+        if (competitionId != null) {
+            val competition = requireNotNull(competitions[competitionId])
+            require(table.standings.map { it.clubId }.toSet() == competition.clubIds) {
+                "League table clubs must match competition membership."
+            }
+        }
+        require(table.seasonId == calendar.seasonId) {
+            "League table must match the configured season."
+        }
         leagueTable = table
     }
 
-    fun loadLeagueTable(): LeagueTable? = leagueTable
+    override fun loadLeagueTable(): LeagueTable? = leagueTable
 
     fun archiveFixtureResult(result: FixtureResult) {
         require(result.fixtureId !in fixtureResults) { "Fixture result is already archived." }
         fixtureResults[result.fixtureId] = result
     }
 
-    fun loadFixtureResults(): List<FixtureResult> = fixtureResults.values.toList()
+    override fun loadFixtureResults(): List<FixtureResult> = fixtureResults.values.toList()
+
+    override fun commitMatchday(
+        table: LeagueTable,
+        state: SeasonState,
+        fixtures: List<CompletedFixture>
+    ) {
+        val calendar = requireNotNull(seasonCalendar) { "Season calendar is not initialized." }
+        val currentState = requireNotNull(seasonState) { "Season state is not initialized." }
+        require(currentState.status == com.sotnikovasex.footballmanager.domain.SeasonStatus.ACTIVE) {
+            "Season is not active."
+        }
+        require(table.seasonId == currentState.seasonId && state.seasonId == currentState.seasonId) {
+            "Matchday data belongs to another season."
+        }
+        require(fixtures.isNotEmpty()) { "At least one completed fixture is required." }
+        require(fixtures.map { it.fixtureId }.distinct().size == fixtures.size) {
+            "Completed fixtures must be unique."
+        }
+
+        val fixturesById = calendar.fixtures.associateBy { it.id }
+        fixtures.forEach { completed ->
+            require(completed.fixtureId !in fixtureResults) {
+                "Fixture result is already archived."
+            }
+            val fixture = requireNotNull(fixturesById[completed.fixtureId]) {
+                "Fixture does not belong to the active calendar."
+            }
+            require(fixture.matchday == currentState.currentMatchday) {
+                "Fixture does not belong to the current matchday."
+            }
+            require(completed.fixtureId !in currentState.completedFixtureIds) {
+                "Fixture is already completed."
+            }
+            require(completed.match.homeTeamId == fixture.homeClubId &&
+                completed.match.awayTeamId == fixture.awayClubId
+            ) {
+                "Archived match teams do not match the fixture."
+            }
+        }
+        require(state.completedFixtureIds.containsAll(fixtures.map { it.fixtureId })) {
+            "Committed season state does not include completed fixtures."
+        }
+
+        var expectedState = currentState
+        var expectedTable = requireNotNull(leagueTable) { "League table is not initialized." }
+        fixtures.forEach { completed ->
+            val fixture = requireNotNull(fixturesById[completed.fixtureId])
+            expectedState = expectedState.completeFixture(fixture)
+            expectedTable = expectedTable.recordResult(
+                fixture,
+                completed.score.homeGoals,
+                completed.score.awayGoals
+            )
+        }
+        val currentMatchdayFixtures = calendar.fixturesForMatchday(currentState.currentMatchday)
+        if (currentMatchdayFixtures.all { it.id in expectedState.completedFixtureIds }) {
+            expectedState = expectedState.advanceMatchday(calendar)
+        }
+        require(state == expectedState) { "Season state transition is invalid." }
+        require(table == expectedTable) { "League table update is inconsistent with fixture results." }
+
+        fixtures.forEach { completed -> fixtureResults[completed.fixtureId] = completed.score }
+        matchArchive.addAll(fixtures.map { it.match })
+        this.leagueTable = table
+        seasonState = state
+    }
 
     fun saveContract(contract: Contract) {
+        require(loadPlayer(contract.playerId) != null) { "Contract player does not exist." }
+        val club = requireNotNull(loadClub(contract.clubId)) { "Contract club does not exist." }
+        require(contract.playerId in club.playerIds) {
+            "Contract player is not registered at the contract club."
+        }
         contracts[contract.playerId] = contract
     }
 
     fun loadContract(playerId: String): Contract? = contracts[playerId]
 
+    fun saveTransferWindow(window: TransferWindow) {
+        require(seasonState?.seasonId == window.seasonId) {
+            "Transfer window must match the active season."
+        }
+        val lastScheduledMatchday = requireNotNull(seasonCalendar) {
+            "Season calendar is not initialized."
+        }.fixtures.maxOfOrNull { it.matchday }
+        require(lastScheduledMatchday != null && window.lastMatchday <= lastScheduledMatchday) {
+            "Transfer window extends beyond the season calendar."
+        }
+        transferWindows[window.seasonId] = window
+    }
+
+    fun loadTransferWindow(seasonId: String): TransferWindow? = transferWindows[seasonId]
+
     fun transferPlayer(record: TransferRecord) {
         require(transferLedger.none { it.id == record.id }) { "Transfer is already recorded." }
+
+        val activeSeason = requireNotNull(seasonState) { "Season state is not initialized." }
+        require(activeSeason.status == com.sotnikovasex.footballmanager.domain.SeasonStatus.ACTIVE) {
+            "Transfers are only allowed during an active season."
+        }
+        require(activeSeason.seasonId == record.seasonId) {
+            "Transfer belongs to another season."
+        }
+        val window = requireNotNull(transferWindows[record.seasonId]) {
+            "No transfer window is configured for this season."
+        }
+        require(window.isOpen(activeSeason.currentMatchday)) { "Transfer window is closed." }
 
         val player = requireNotNull(loadPlayer(record.playerId)) { "Player does not exist." }
         val source = requireNotNull(loadClub(record.fromClubId)) { "Source club does not exist." }
         val destination = requireNotNull(loadClub(record.toClubId)) { "Destination club does not exist." }
+        val sourceManagement = requireNotNull(clubManagement[record.fromClubId]) {
+            "Source club management state does not exist."
+        }
+        val destinationManagement = requireNotNull(clubManagement[record.toClubId]) {
+            "Destination club management state does not exist."
+        }
+        val sourceFinances = sourceManagement.finances.receiveTransfer(record.fee)
+        val destinationFinances = destinationManagement.finances.spendTransfer(record.fee)
+        val existingContract = requireNotNull(contracts[player.id]) {
+            "Player has no active contract."
+        }
 
         require(record.playerId in source.playerIds) { "Player is not in the source club." }
         require(record.playerId !in destination.playerIds) { "Player is already in the destination club." }
-        require(contracts[record.playerId]?.clubId == record.fromClubId) {
+        require(existingContract.clubId == record.fromClubId) {
             "Player contract does not match the source club."
         }
 
         saveClub(source.removePlayer(record.playerId))
         saveClub(destination.addPlayer(record.playerId))
-        val existingContract = requireNotNull(contracts[player.id])
+        saveClubManagement(sourceManagement.copy(finances = sourceFinances))
+        saveClubManagement(destinationManagement.copy(finances = destinationFinances))
         saveContract(
             Contract(
                 playerId = player.id,
@@ -126,6 +267,7 @@ class InMemoryCareerStore {
     fun loadTransferLedger(): List<TransferRecord> = transferLedger.toList()
 
     fun saveTrainingPlan(plan: TrainingPlan) {
+        require(clubs.containsKey(plan.clubId)) { "Training plan club does not exist." }
         trainingPlans[plan.id] = plan
     }
 
@@ -140,6 +282,7 @@ class InMemoryCareerStore {
     fun loadTrainingResults(): List<TrainingResult> = trainingResults.toList()
 
     fun saveClubManagement(state: ClubManagementState) {
+        require(clubs.containsKey(state.clubId)) { "Managed club does not exist." }
         clubManagement[state.clubId] = state
     }
 
@@ -148,16 +291,39 @@ class InMemoryCareerStore {
     fun loadClubManagementStates(): List<ClubManagementState> = clubManagement.values.toList()
 
     fun saveCupBracket(bracket: CupBracket) {
+        val competition = requireNotNull(competitions[bracket.competitionId]) {
+            "Cup competition does not exist."
+        }
+        require(competition.type == CompetitionType.CUP) {
+            "Cup bracket must reference a cup competition."
+        }
+        require(bracket.ties.all {
+            it.firstClubId in competition.clubIds && it.secondClubId in competition.clubIds
+        }) { "Every cup tie club must be registered in the competition." }
         cupBrackets[bracket.competitionId] = bracket
     }
 
     fun loadCupBracket(competitionId: String): CupBracket? = cupBrackets[competitionId]
 
     fun saveNationalTeam(team: NationalTeam) {
+        require(team.playerIds.all(players::containsKey)) {
+            "Every national team player must exist in the career."
+        }
         nationalTeams[team.id] = team
     }
 
     fun loadNationalTeam(teamId: String): NationalTeam? = nationalTeams[teamId]
+
+    fun callUpPlayer(teamId: String, playerId: String) {
+        require(loadPlayer(playerId) != null) { "Player does not exist." }
+        val team = requireNotNull(loadNationalTeam(teamId)) { "National team does not exist." }
+        saveNationalTeam(team.callUp(playerId))
+    }
+
+    fun releasePlayer(teamId: String, playerId: String) {
+        val team = requireNotNull(loadNationalTeam(teamId)) { "National team does not exist." }
+        saveNationalTeam(team.release(playerId))
+    }
 
     fun archiveMatch(result: MatchResult) {
         matchArchive += result
@@ -176,6 +342,7 @@ class InMemoryCareerStore {
         matchArchive.clear()
         fixtureResults.clear()
         transferLedger.clear()
+        transferWindows.clear()
         contracts.clear()
         trainingPlans.clear()
         trainingResults.clear()

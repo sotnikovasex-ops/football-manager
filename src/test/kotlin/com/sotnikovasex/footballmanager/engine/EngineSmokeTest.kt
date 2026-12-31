@@ -18,11 +18,12 @@ import com.sotnikovasex.footballmanager.app.CareerRole
 import com.sotnikovasex.footballmanager.app.DashboardCatalog
 import com.sotnikovasex.footballmanager.storage.InitialGameData
 import com.sotnikovasex.footballmanager.domain.SeasonStatus
-import com.sotnikovasex.footballmanager.domain.FixtureResult
 import com.sotnikovasex.footballmanager.domain.TransferRecord
+import com.sotnikovasex.footballmanager.domain.FixtureResult
 import com.sotnikovasex.footballmanager.domain.TrainingService
 import com.sotnikovasex.footballmanager.domain.CareerService
-import com.sotnikovasex.footballmanager.domain.ClubFinances
+import com.sotnikovasex.footballmanager.app.SeasonMatchdayService
+import com.sotnikovasex.footballmanager.storage.CompletedFixture
 
 private fun player(id: String, position: Position, skill: Int = 65) = Player(
     id = id,
@@ -146,6 +147,7 @@ fun main() {
     store.saveCareer(multiRoleCareer)
     store.savePlayer(elite)
     store.saveClub(club)
+    store.saveClub(Club("club-2", "Second Club"))
     store.saveCompetition(competition)
     store.saveSeasonCalendar(calendar)
     store.archiveMatch(first)
@@ -163,24 +165,53 @@ fun main() {
     val seededStore = InitialGameData.createStore()
     check(seededStore.loadClubs().size == 6)
     check(seededStore.loadPlayers().size == 66)
-    check(seededStore.loadCompetitions().size == 1)
+    check(seededStore.loadCompetitions().size == 2)
     check(seededStore.loadSeasonCalendar()?.fixtures?.size == 15)
     check(seededStore.loadLeagueTable()?.standings?.size == 6)
     check(seededStore.loadSeasonState()?.status == SeasonStatus.ACTIVE)
-    val seedFixture = seededStore.loadSeasonCalendar()?.fixtures?.first()
-    check(seedFixture != null)
+    val seedCalendar = seededStore.loadSeasonCalendar()!!
+    check(seedCalendar.fixtures.map { it.matchday }.distinct().size == 5)
+    check(seedCalendar.fixtures.groupBy { it.matchday }.values.all { fixtures ->
+        fixtures.size == 3 &&
+            fixtures.flatMap { listOf(it.homeClubId, it.awayClubId) }.distinct().size == 6
+    })
+    val seedFixture = seedCalendar.fixtures.first()
     val seedTable = seededStore.loadLeagueTable()!!.recordResult(seedFixture, 3, 1)
     val seedWinner = seedTable.standingFor(seedFixture.homeClubId)
     check(seedWinner.played == 1)
     check(seedWinner.points == 3)
     check(seedWinner.goalsFor == 3)
-    val seedState = seededStore.loadSeasonState()!!.completeFixture(seedFixture)
-        .advanceMatchday()
-    seededStore.saveLeagueTable(seedTable)
-    seededStore.saveSeasonState(seedState)
-    seededStore.archiveFixtureResult(FixtureResult(seedFixture.id, 3, 1))
-    check(seededStore.loadFixtureResults().size == 1)
-    check(seededStore.loadSeasonState()?.currentMatchday == 2)
+    check(runCatching {
+        seededStore.loadLeagueTable()!!.recordResult(
+            Fixture("invalid", "national-league", 1, "unknown-club", seedFixture.awayClubId),
+            1,
+            0
+        )
+    }.isFailure)
+
+    val repeatedStore = InitialGameData.createStore()
+    val matchdayService = SeasonMatchdayService()
+    val firstMatchday = matchdayService.playCurrentMatchday(seededStore, seed = 919L)
+    val repeatedMatchday = matchdayService.playCurrentMatchday(repeatedStore, seed = 919L)
+    check(firstMatchday == repeatedMatchday)
+    val committedTable = seededStore.loadLeagueTable()
+    val committedState = seededStore.loadSeasonState()
+    check(runCatching {
+        seededStore.commitMatchday(
+            committedTable!!,
+            committedState!!,
+            firstMatchday.map {
+                CompletedFixture(
+                    it.fixtureId,
+                    FixtureResult(it.fixtureId, it.match.score.home, it.match.score.away),
+                    it.match
+                )
+            }
+        )
+    }.isFailure)
+    check(seededStore.loadLeagueTable() == committedTable)
+    check(seededStore.loadSeasonState() == committedState)
+    check(seededStore.loadMatchArchive().size == firstMatchday.size)
 
     val transferPlayerId = "north-united-player-11"
     val transfer = TransferRecord(
@@ -191,17 +222,62 @@ fun main() {
         toClubId = "capital-city",
         fee = 4_500_000
     )
+    val buyerBalanceBefore = seededStore.loadClubManagement("capital-city")!!.finances.balance
+    val sellerBalanceBefore = seededStore.loadClubManagement("north-united")!!.finances.balance
     seededStore.transferPlayer(transfer)
     check(seededStore.loadClub("north-united")?.playerIds?.contains(transferPlayerId) == false)
     check(seededStore.loadClub("capital-city")?.playerIds?.contains(transferPlayerId) == true)
     check(seededStore.loadContract(transferPlayerId)?.clubId == "capital-city")
     check(seededStore.loadTransferLedger() == listOf(transfer))
+    check(seededStore.loadClubManagement("capital-city")!!.finances.balance ==
+        buyerBalanceBefore - transfer.fee)
+    check(seededStore.loadClubManagement("north-united")!!.finances.balance ==
+        sellerBalanceBefore + transfer.fee)
+    repeatedStore.transferPlayer(transfer)
+    val failedTransferBalance = seededStore.loadClubManagement("capital-city")!!.finances.balance
+    check(runCatching {
+        seededStore.transferPlayer(
+            transfer.copy(id = "transfer-too-expensive", playerId = "north-united-player-10", fee = 100_000_000)
+        )
+    }.isFailure)
+    check(seededStore.loadClubManagement("capital-city")!!.finances.balance == failedTransferBalance)
+    check(seededStore.loadTransferLedger().size == 1)
+
+    while (seededStore.loadSeasonState()?.status == SeasonStatus.ACTIVE) {
+        matchdayService.playCurrentMatchday(
+            seededStore,
+            seed = 919L + seededStore.loadSeasonState()!!.currentMatchday
+        )
+    }
+    while (repeatedStore.loadSeasonState()?.status == SeasonStatus.ACTIVE) {
+        matchdayService.playCurrentMatchday(
+            repeatedStore,
+            seed = 919L + repeatedStore.loadSeasonState()!!.currentMatchday
+        )
+    }
+    check(seededStore.loadSeasonState()?.status == SeasonStatus.FINISHED)
+    check(seededStore.loadSeasonState() == repeatedStore.loadSeasonState())
+    check(seededStore.loadFixtureResults().size == 15)
+    check(seededStore.loadFixtureResults() == repeatedStore.loadFixtureResults())
+    check(seededStore.loadMatchArchive().size == 15)
+    check(seededStore.loadMatchArchive() == repeatedStore.loadMatchArchive())
+    check(seededStore.loadLeagueTable() == repeatedStore.loadLeagueTable())
+    check(seededStore.loadLeagueTable()?.standings?.all { it.played == 5 } == true)
+    check(runCatching {
+        seededStore.transferPlayer(
+            transfer.copy(id = "transfer-after-window", playerId = "north-united-player-10", fee = 1)
+        )
+    }.isFailure)
+    check(seededStore.loadTransferLedger().size == 1)
 
     val trainingPlayer = requireNotNull(seededStore.loadPlayer("north-united-player-01"))
     val trainingPlan = requireNotNull(seededStore.loadTrainingPlan("north-united-balanced-plan"))
     val trainingOutcome = TrainingService.applySession(trainingPlayer, trainingPlan)
     check(trainingOutcome.player.skills.ballControl >= trainingPlayer.skills.ballControl)
     check(trainingOutcome.result.improvement >= 0)
+    check(trainingOutcome.result.fitnessAfter < trainingOutcome.result.fitnessBefore)
+    check(TrainingService.recover(trainingOutcome.player, restDays = 2).condition.fitness >
+        trainingOutcome.player.condition.fitness)
     seededStore.savePlayer(trainingOutcome.player)
     seededStore.archiveTrainingResult(trainingOutcome.result)
     check(seededStore.loadTrainingPlans().size == 6)
@@ -213,9 +289,27 @@ fun main() {
     check(reducedFinances.transferBudget == northFinances.transferBudget - 1_000_000)
     check(seededStore.loadCupBracket("national-cup")?.ties?.size == 1)
     val cupBracket = seededStore.loadCupBracket("national-cup")!!
-    val cupWinner = cupBracket.completeTie("national-cup-final", "north-united")
-    check(cupWinner.winner() == "north-united")
+    check(runCatching {
+        cupBracket.completeTie("national-cup-final", "north-united")
+    }.isFailure)
+    val completedFinal = cupBracket.ties.single().recordLeg(2, 0)
+    check(cupBracket.copy(ties = listOf(completedFinal)).winner() == "north-united")
+    val drawnFinal = cupBracket.ties.single().recordLeg(1, 1)
+    check(drawnFinal.complete("north-united").winnerClubId == "north-united")
+    val twoLeggedTie = com.sotnikovasex.footballmanager.domain.CupTie(
+        id = "cup-semi",
+        stage = com.sotnikovasex.footballmanager.domain.CupStage.SEMI_FINAL,
+        firstClubId = "north-united",
+        secondClubId = "capital-city"
+    ).recordLeg(1, 0).recordLeg(1, 0, secondLeg = true)
+    check(twoLeggedTie.winnerClubId == null)
+    check(twoLeggedTie.complete("capital-city").winnerClubId == "capital-city")
     check(seededStore.loadNationalTeam("national-team")?.playerIds?.size == 18)
+    seededStore.callUpPlayer("national-team", transferPlayerId)
+    check(seededStore.loadNationalTeam("national-team")?.playerIds?.contains(transferPlayerId) == true)
+    check(runCatching {
+        seededStore.callUpPlayer("national-team", "missing-player")
+    }.isFailure)
 
     val ownerCareer = CareerService.startOwnership(CareerProfile(), listOf("club-1", "club-2"))
     check(ownerCareer.ownedClubIds.size == 2)

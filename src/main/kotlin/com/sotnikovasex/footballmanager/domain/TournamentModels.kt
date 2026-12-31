@@ -14,6 +14,12 @@ enum class NationalTeamRole {
     CAPTAIN
 }
 
+data class CupScore(val homeGoals: Int, val awayGoals: Int) {
+    init {
+        require(homeGoals >= 0 && awayGoals >= 0) { "Cup goals cannot be negative." }
+    }
+}
+
 data class CupTie(
     val id: String,
     val stage: CupStage,
@@ -21,7 +27,9 @@ data class CupTie(
     val secondClubId: String,
     val firstLegPlayed: Boolean = false,
     val secondLegPlayed: Boolean = false,
-    val winnerClubId: String? = null
+    val winnerClubId: String? = null,
+    val firstLegScore: CupScore? = null,
+    val secondLegScore: CupScore? = null
 ) {
     init {
         require(id.isNotBlank()) { "Cup tie id must not be blank." }
@@ -29,17 +37,69 @@ data class CupTie(
             "Cup clubs must not be blank."
         }
         require(firstClubId != secondClubId) { "A club cannot face itself." }
+        require(firstLegPlayed == (firstLegScore != null)) {
+            "First-leg state and score must agree."
+        }
+        require(secondLegPlayed == (secondLegScore != null)) {
+            "Second-leg state and score must agree."
+        }
+        require(!secondLegPlayed || firstLegPlayed) {
+            "A second leg cannot be played before the first leg."
+        }
+        require(winnerClubId == null || winnerClubId == firstClubId || winnerClubId == secondClubId) {
+            "Winner must be one of the tied clubs."
+        }
     }
 
     fun complete(winnerClubId: String): CupTie {
         require(winnerClubId == firstClubId || winnerClubId == secondClubId) {
             "Winner must be one of the tied clubs."
         }
-        return copy(
-            firstLegPlayed = true,
-            secondLegPlayed = stage != CupStage.FINAL,
-            winnerClubId = winnerClubId
-        )
+        require(this.winnerClubId == null) { "Cup tie already has a winner." }
+        require(firstLegPlayed) { "Cup tie cannot be decided before the first leg." }
+        require(stage == CupStage.FINAL || secondLegPlayed) {
+            "Both legs must be played before deciding this tie."
+        }
+        val aggregate = aggregateScore()
+        if (aggregate.first != aggregate.second) {
+            val expectedWinner = if (aggregate.first > aggregate.second) firstClubId else secondClubId
+            require(winnerClubId == expectedWinner) {
+                "Winner does not match the aggregate score."
+            }
+        }
+        return copy(winnerClubId = winnerClubId)
+    }
+
+    fun recordLeg(homeGoals: Int, awayGoals: Int, secondLeg: Boolean = false): CupTie {
+        val score = CupScore(homeGoals, awayGoals)
+        if (stage == CupStage.FINAL) {
+            require(!secondLeg) { "The final is played over one leg." }
+            require(!firstLegPlayed) { "Final has already been played." }
+            val updated = copy(firstLegPlayed = true, firstLegScore = score)
+            return if (homeGoals == awayGoals) updated else
+                updated.copy(winnerClubId = if (homeGoals > awayGoals) firstClubId else secondClubId)
+        }
+
+        if (secondLeg) {
+            require(firstLegPlayed) { "First leg must be played before the second leg." }
+            require(!secondLegPlayed) { "Second leg has already been played." }
+            val updated = copy(secondLegPlayed = true, secondLegScore = score)
+            val (firstAggregate, secondAggregate) = updated.aggregateScore()
+            return if (firstAggregate == secondAggregate) updated else updated.copy(
+                winnerClubId = if (firstAggregate > secondAggregate) firstClubId else secondClubId
+            )
+        }
+
+        require(!firstLegPlayed) { "First leg has already been played." }
+        return copy(firstLegPlayed = true, firstLegScore = score)
+    }
+
+    private fun aggregateScore(): Pair<Int, Int> {
+        val firstLeg = requireNotNull(firstLegScore) { "First-leg score is missing." }
+        if (stage == CupStage.FINAL) return firstLeg.homeGoals to firstLeg.awayGoals
+        val secondLeg = requireNotNull(secondLegScore) { "Second-leg score is missing." }
+        return (firstLeg.homeGoals + secondLeg.awayGoals) to
+            (firstLeg.awayGoals + secondLeg.homeGoals)
     }
 }
 
@@ -53,6 +113,15 @@ data class CupBracket(
         require(seasonId.isNotBlank()) { "Season id must not be blank." }
         require(ties.map { it.id }.distinct().size == ties.size) {
             "Cup tie ids must be unique."
+        }
+        require(ties.count { it.stage == CupStage.FINAL } <= 1) {
+            "A cup bracket can have at most one final."
+        }
+        require(ties.groupBy { it.stage }.values.all { stageTies ->
+            stageTies.flatMap { listOf(it.firstClubId, it.secondClubId) }
+                .distinct().size == stageTies.size * 2
+        }) {
+            "A club can appear only once in each cup stage."
         }
     }
 

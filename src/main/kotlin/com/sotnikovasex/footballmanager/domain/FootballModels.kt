@@ -69,10 +69,36 @@ data class SeasonCalendar(
         require(fixtures.map { it.id }.distinct().size == fixtures.size) {
             "Fixture ids must be unique."
         }
+        require(fixtures.map { it.competitionId }.distinct().size <= 1) {
+            "A season calendar can contain fixtures from only one competition."
+        }
+        require(fixtures.groupBy { it.matchday }.values.all { matchdayFixtures ->
+            matchdayFixtures.flatMap { listOf(it.homeClubId, it.awayClubId) }
+                .distinct().size == matchdayFixtures.size * 2
+        }) {
+            "A club cannot play more than once in the same matchday."
+        }
+        val matchdays = fixtures.map { it.matchday }.distinct().sorted()
+        require(matchdays == (1..(matchdays.lastOrNull() ?: 0)).toList()) {
+            "Season matchdays must be contiguous and start at one."
+        }
     }
 
     fun schedule(fixture: Fixture): SeasonCalendar {
         require(fixtures.none { it.id == fixture.id }) { "Fixture is already scheduled." }
+        require(fixtures.none {
+            it.matchday == fixture.matchday &&
+                (it.homeClubId == fixture.homeClubId ||
+                    it.awayClubId == fixture.homeClubId ||
+                    it.homeClubId == fixture.awayClubId ||
+                    it.awayClubId == fixture.awayClubId)
+        }) { "A club already has a fixture in this matchday." }
+        require(fixtures.isEmpty() || fixtures.first().competitionId == fixture.competitionId) {
+            "A season calendar can contain fixtures from only one competition."
+        }
         return copy(fixtures = fixtures + fixture)
     }
+
+    fun fixturesForMatchday(matchday: Int): List<Fixture> =
+        fixtures.filter { it.matchday == matchday }
 }

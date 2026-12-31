@@ -26,6 +26,7 @@ import com.sotnikovasex.footballmanager.domain.CupTie
 import com.sotnikovasex.footballmanager.domain.CupStage
 import com.sotnikovasex.footballmanager.domain.CupBracket
 import com.sotnikovasex.footballmanager.domain.NationalTeam
+import com.sotnikovasex.footballmanager.domain.TransferWindow
 
 object InitialGameData {
     private val clubSeeds = listOf(
@@ -95,6 +96,14 @@ object InitialGameData {
             clubIds = clubs.map { it.id }.toSet()
         )
         store.saveCompetition(competition)
+        store.saveCompetition(
+            Competition(
+                id = "national-cup",
+                name = "National Cup",
+                type = CompetitionType.CUP,
+                clubIds = clubs.map { it.id }.toSet()
+            )
+        )
         store.saveCupBracket(
             CupBracket(
                 competitionId = "national-cup",
@@ -126,6 +135,13 @@ object InitialGameData {
             SeasonState(
                 seasonId = "season-2026-27",
                 status = SeasonStatus.ACTIVE
+            )
+        )
+        store.saveTransferWindow(
+            TransferWindow(
+                seasonId = "season-2026-27",
+                firstMatchday = 1,
+                lastMatchday = 2
             )
         )
 
@@ -198,19 +214,24 @@ object InitialGameData {
         competition: Competition
     ): SeasonCalendar {
         val fixtures = mutableListOf<Fixture>()
-        var matchday = 1
+        var rotation = clubs.indices.toList()
 
-        for (index in clubs.indices) {
-            for (opponentIndex in index + 1 until clubs.size) {
+        for (matchday in 1 until clubs.size) {
+            for (pair in 0 until clubs.size / 2) {
+                val first = rotation[pair]
+                val second = rotation[clubs.lastIndex - pair]
+                val home = if ((matchday + pair) % 2 == 0) first else second
+                val away = if (home == first) second else first
                 fixtures += Fixture(
                     id = "${competition.id}-m${fixtures.size + 1}",
                     competitionId = competition.id,
                     matchday = matchday,
-                    homeClubId = clubs[index].id,
-                    awayClubId = clubs[opponentIndex].id
+                    homeClubId = clubs[home].id,
+                    awayClubId = clubs[away].id
                 )
-                matchday = if (fixtures.size % 3 == 0) matchday + 1 else matchday
             }
+            rotation = listOf(rotation.first(), rotation.last()) +
+                rotation.subList(1, rotation.lastIndex)
         }
 
         return SeasonCalendar("season-2026-27", fixtures)
