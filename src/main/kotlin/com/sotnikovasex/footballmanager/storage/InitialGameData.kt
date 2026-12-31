@@ -27,6 +27,7 @@ import com.sotnikovasex.footballmanager.domain.CupStage
 import com.sotnikovasex.footballmanager.domain.CupBracket
 import com.sotnikovasex.footballmanager.domain.NationalTeam
 import com.sotnikovasex.footballmanager.domain.TransferWindow
+import com.sotnikovasex.footballmanager.domain.GlobalTournamentCatalog
 
 object InitialGameData {
     private val clubSeeds = listOf(
@@ -40,6 +41,11 @@ object InitialGameData {
 
     fun createStore(): InMemoryCareerStore {
         val store = InMemoryCareerStore()
+        GlobalTournamentCatalog.validate()
+        store.saveInternationalTournamentCatalog(
+            GlobalTournamentCatalog.definitions,
+            GlobalTournamentCatalog.qualificationRoutes
+        )
         val clubs = clubSeeds.map { seed -> createClub(seed) }
 
         clubs.forEach(store::saveClub)

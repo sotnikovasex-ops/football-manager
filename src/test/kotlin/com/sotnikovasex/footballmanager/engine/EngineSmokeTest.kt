@@ -24,6 +24,13 @@ import com.sotnikovasex.footballmanager.domain.TrainingService
 import com.sotnikovasex.footballmanager.domain.CareerService
 import com.sotnikovasex.footballmanager.app.SeasonMatchdayService
 import com.sotnikovasex.footballmanager.storage.CompletedFixture
+import com.sotnikovasex.footballmanager.domain.GlobalTournamentCatalog
+import com.sotnikovasex.footballmanager.domain.TournamentEdition
+import com.sotnikovasex.footballmanager.domain.TournamentEditionStatus
+import com.sotnikovasex.footballmanager.domain.TournamentEntry
+import com.sotnikovasex.footballmanager.domain.TournamentScope
+import com.sotnikovasex.footballmanager.domain.Confederation
+import com.sotnikovasex.footballmanager.domain.GlobalTournamentKind
 
 private fun player(id: String, position: Position, skill: Int = 65) = Player(
     id = id,
@@ -166,6 +173,65 @@ fun main() {
     check(seededStore.loadClubs().size == 6)
     check(seededStore.loadPlayers().size == 66)
     check(seededStore.loadCompetitions().size == 2)
+    check(seededStore.loadInternationalTournaments().size ==
+        GlobalTournamentCatalog.definitions.size)
+    check(seededStore.loadQualificationRoutes().size ==
+        GlobalTournamentCatalog.qualificationRoutes.size)
+    check(seededStore.loadInternationalTournaments().map { it.worldRegion }
+        .filterNotNull().distinct().size == 5)
+    check(Confederation.entries.size == 6)
+    check(Confederation.entries.all { confederation ->
+        seededStore.loadInternationalTournaments().any {
+            it.kind == GlobalTournamentKind.CONTINENTAL_CHAMPIONSHIP &&
+                it.confederation == confederation
+        } && seededStore.loadInternationalTournaments().any {
+            it.id == "${confederation.name.lowercase()}-world-cup-qualifiers"
+        }
+    })
+    val nationsLeague = requireNotNull(
+        seededStore.loadInternationalTournaments().firstOrNull { it.id == "uefa-nations-league" }
+    )
+    check(nationsLeague.isEditionYear(2026))
+    check(nationsLeague.isEditionYear(2028))
+    check(!nationsLeague.isEditionYear(2027))
+    check(seededStore.loadQualificationRoutes().any {
+        it.sourceTournamentId == "uefa-nations-league" &&
+            it.targetTournamentId == "uefa-euro-playoffs"
+    })
+    check(seededStore.loadQualificationRoutes().any {
+        it.sourceTournamentId == "uefa-nations-league" &&
+            it.targetTournamentId == "fifa-world-cup-playoffs"
+    })
+    val clubWorldCup = requireNotNull(
+        seededStore.loadInternationalTournaments().firstOrNull { it.id == "fifa-club-world-cup" }
+    )
+    check(clubWorldCup.isEditionYear(2025))
+    check(clubWorldCup.isEditionYear(2029))
+    check(!clubWorldCup.isEditionYear(2028))
+    val intercontinentalCup = requireNotNull(
+        seededStore.loadInternationalTournaments()
+            .firstOrNull { it.id == "fifa-intercontinental-cup" }
+    )
+    check(intercontinentalCup.isEditionYear(2026))
+    check(intercontinentalCup.isEditionYear(2027))
+    val euroDefinition = requireNotNull(
+        seededStore.loadInternationalTournaments().firstOrNull { it.id == "uefa-euro" }
+    )
+    val euroEdition = TournamentEdition(
+        id = "uefa-euro-2028",
+        tournamentId = euroDefinition.id,
+        eventYear = 2028,
+        status = TournamentEditionStatus.PLANNED,
+        rulesVersion = euroDefinition.rulesVersion,
+        entries = listOf(
+            TournamentEntry("country-example", TournamentScope.NATIONAL_TEAMS)
+        )
+    )
+    seededStore.saveTournamentEdition(euroEdition)
+    check(seededStore.loadTournamentEdition(euroEdition.id) == euroEdition)
+    check(runCatching {
+        seededStore.saveTournamentEdition(euroEdition.copy(eventYear = 2029))
+    }.isFailure)
     check(seededStore.loadSeasonCalendar()?.fixtures?.size == 15)
     check(seededStore.loadLeagueTable()?.standings?.size == 6)
     check(seededStore.loadSeasonState()?.status == SeasonStatus.ACTIVE)

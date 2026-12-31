@@ -17,6 +17,9 @@ import com.sotnikovasex.footballmanager.domain.CupBracket
 import com.sotnikovasex.footballmanager.domain.NationalTeam
 import com.sotnikovasex.footballmanager.domain.TransferWindow
 import com.sotnikovasex.footballmanager.domain.CompetitionType
+import com.sotnikovasex.footballmanager.domain.InternationalTournamentDefinition
+import com.sotnikovasex.footballmanager.domain.QualificationRoute
+import com.sotnikovasex.footballmanager.domain.TournamentEdition
 import com.sotnikovasex.footballmanager.engine.MatchResult
 
 class InMemoryCareerStore : SeasonStore {
@@ -37,6 +40,9 @@ class InMemoryCareerStore : SeasonStore {
     private val clubManagement = linkedMapOf<String, ClubManagementState>()
     private val cupBrackets = linkedMapOf<String, CupBracket>()
     private val nationalTeams = linkedMapOf<String, NationalTeam>()
+    private val internationalTournaments = linkedMapOf<String, InternationalTournamentDefinition>()
+    private val qualificationRoutes = linkedMapOf<String, QualificationRoute>()
+    private val tournamentEditions = linkedMapOf<String, TournamentEdition>()
 
     fun saveCareer(profile: CareerProfile) {
         careerProfile = profile
@@ -325,6 +331,65 @@ class InMemoryCareerStore : SeasonStore {
         saveNationalTeam(team.release(playerId))
     }
 
+    fun saveInternationalTournamentCatalog(
+        definitions: Collection<InternationalTournamentDefinition>,
+        routes: Collection<QualificationRoute>
+    ) {
+        require(definitions.map { it.id }.distinct().size == definitions.size) {
+            "Tournament ids must be unique."
+        }
+        require(routes.map { it.id }.distinct().size == routes.size) {
+            "Qualification route ids must be unique."
+        }
+        val definitionsById = definitions.associateBy { it.id }
+        routes.forEach { route ->
+            val source = requireNotNull(definitionsById[route.sourceTournamentId]) {
+                "Qualification source does not exist: ${route.sourceTournamentId}."
+            }
+            val target = requireNotNull(definitionsById[route.targetTournamentId]) {
+                "Qualification target does not exist: ${route.targetTournamentId}."
+            }
+            require(source.scope == target.scope) {
+                "Qualification cannot mix club and national-team tournaments."
+            }
+        }
+        internationalTournaments.clear()
+        internationalTournaments.putAll(definitionsById)
+        qualificationRoutes.clear()
+        routes.forEach { qualificationRoutes[it.id] = it }
+    }
+
+    fun loadInternationalTournaments(): List<InternationalTournamentDefinition> =
+        internationalTournaments.values.toList()
+
+    fun loadQualificationRoutes(): List<QualificationRoute> =
+        qualificationRoutes.values.toList()
+
+    fun saveTournamentEdition(edition: TournamentEdition) {
+        val definition = requireNotNull(internationalTournaments[edition.tournamentId]) {
+            "Tournament definition does not exist."
+        }
+        require(definition.isEditionYear(edition.eventYear)) {
+            "Edition year does not match the tournament cycle."
+        }
+        require(definition.rulesVersion == edition.rulesVersion) {
+            "Edition must pin the configured rules version."
+        }
+        require(edition.entries.all { it.scope == definition.scope }) {
+            "Tournament entry scope does not match tournament scope."
+        }
+        require(edition.entries.all { entry ->
+            entry.qualificationRouteId == null ||
+                qualificationRoutes[entry.qualificationRouteId]?.targetTournamentId == definition.id
+        }) { "Tournament entry references an invalid qualification route." }
+        tournamentEditions[edition.id] = edition
+    }
+
+    fun loadTournamentEdition(editionId: String): TournamentEdition? =
+        tournamentEditions[editionId]
+
+    fun loadTournamentEditions(): List<TournamentEdition> = tournamentEditions.values.toList()
+
     fun archiveMatch(result: MatchResult) {
         matchArchive += result
     }
@@ -349,5 +414,8 @@ class InMemoryCareerStore : SeasonStore {
         clubManagement.clear()
         cupBrackets.clear()
         nationalTeams.clear()
+        internationalTournaments.clear()
+        qualificationRoutes.clear()
+        tournamentEditions.clear()
     }
 }
